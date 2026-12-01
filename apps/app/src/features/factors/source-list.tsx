@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import { Badge } from '@hub/ui/components/badge'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@hub/ui/components/tooltip'
 import { SCOPE_INFO } from '@/features/emissions/types'
-import { formatFactor, perUnit, unitLabel } from './format'
+import { factorLabel } from '@hub/shared/factors'
+import { factorSourceText, formatFactor, perUnit, unitLabel } from './format'
 import type { EmissionSource, FactorValue, Scope } from './queries'
 
 /*
@@ -25,6 +26,7 @@ export function SourceRow({ source, year, action }: { source: ListedSource; year
         <p className="text-sm font-medium [overflow-wrap:anywhere]">{source.name}</p>
         <p className="text-xs text-muted-foreground">
           {source.category}
+          {source.own ? ' · your own source' : null}
           {otherUnits.length > 0 ? ` · also in ${otherUnits.join(', ')}` : null}
         </p>
       </div>
@@ -35,7 +37,9 @@ export function SourceRow({ source, year, action }: { source: ListedSource; year
               {formatFactor(main.kgCo2ePerUnit)}{' '}
               <span className="font-normal text-muted-foreground">{perUnit(main.unit)}</span>
             </p>
-            {year !== undefined && main.year !== year ? <FallbackYear factorYear={main.year} year={year} /> : null}
+            {year !== undefined && (main.year !== year || main.origin === 'company') ? (
+              <FactorNote factor={main} year={year} />
+            ) : null}
           </div>
         ) : null}
         {action}
@@ -44,19 +48,17 @@ export function SourceRow({ source, year, action }: { source: ListedSource; year
   )
 }
 
-/** The factor comes from another year's set: say so, never hide it */
-function FallbackYear({ factorYear, year }: { factorYear: number; year: number }) {
+/** The factor is the company's own, or comes from another year: say so, never hide it */
+function FactorNote({ factor, year }: { factor: FactorValue; year: number }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <Badge variant="outline" className="mt-1 font-normal text-muted-foreground" tabIndex={0}>
-          {factorYear} factor
+          {factor.origin === 'company' ? factorLabel(factor.origin, factor.year) : `${factor.year} factor`}
         </Badge>
       </TooltipTrigger>
       <TooltipContent side="bottom" className="max-w-64">
-        {factorYear < year
-          ? `There is no ${year} factor for this source yet, so the latest earlier one (${factorYear}) is used.`
-          : `There is no ${year} factor for this source, so the earliest available one (${factorYear}) is used.`}
+        {factorSourceText(factor, year)}
       </TooltipContent>
     </Tooltip>
   )

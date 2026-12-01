@@ -1,5 +1,6 @@
 import { and, eq, inArray, sql, type Database } from '@hub/db'
 import { emissionEntries, emissionSources } from '@hub/db/schema'
+import { GRID_ELECTRICITY_CATEGORIES } from '@hub/shared/factors'
 import type { SedgAutoFigure } from '@hub/shared/sedg'
 
 /*
@@ -15,11 +16,13 @@ import type { SedgAutoFigure } from '@hub/shared/sedg'
 
   What maps to what:
     E1.1/E1.2/E1.5  all verified entries of scope 1/2/3 (t CO2e)
-    E2.1 electricity  "UK electricity" entries in kWh
+    E2.1 electricity  grid electricity entries in kWh (UK and Malaysian grids)
     E3.1 purchased water  "Water supply" entries (cubic metres or million litres -> litres)
     E4.1  "Waste disposal" entries (tonnes); recycling (open- and closed-loop),
           composting, anaerobic digestion and re-use = diverted from disposal,
           landfill and incineration = directed to disposal
+  A company's OWN sources count in the scope totals only: their category is
+  free text, so it says nothing about what they measure.
   Nothing else is guessed: heat and steam aren't separated in the factor
   library, and nothing says which waste is hazardous, so E2.1 heating/steam and
   E4.2-E4.4 stay empty for people to fill in.
@@ -59,12 +62,14 @@ const entriesText = (count: number) => (count === 1 ? '1 verified entry' : `${fo
 
 async function verifiedTotals(db: Database, companyId: string, years: number[]) {
   const method = sql<string>`lower(${emissionSources.path}[array_length(${emissionSources.path}, 1)])`
+  const builtIn = sql<boolean>`${emissionSources.libraryCode} is not null`
   const rows = await db
     .select({
       year: emissionEntries.reportingYear,
       scope: emissionEntries.scope,
       category: emissionSources.category,
       method,
+      builtIn,
       unit: emissionEntries.unit,
       amount: sql<number>`sum(${emissionEntries.amount})`.mapWith(Number),
       kg: sql<number>`sum(${emissionEntries.co2eKg})`.mapWith(Number),
@@ -82,7 +87,7 @@ async function verifiedTotals(db: Database, companyId: string, years: number[]) 
         sql`${emissionEntries.periodStart} < ${`${Math.max(...years) + 1}-01-01`}::date`,
       ),
     )
-    .groupBy(emissionEntries.reportingYear, emissionEntries.scope, emissionSources.category, sql`4`, emissionEntries.unit)
+    .groupBy(emissionEntries.reportingYear, emissionEntries.scope, emissionSources.category, sql`4`, sql`5`, emissionEntries.unit)
 
   const totals = new Map(years.map((year) => [year, emptyTotals()]))
   for (const row of rows) {
@@ -91,7 +96,8 @@ async function verifiedTotals(db: Database, companyId: string, years: number[]) 
     const scope = row.scope as 1 | 2 | 3
     year.co2e[scope] += row.kg / 1000
     year.entries[scope] += row.entries
-    if (row.category === 'UK electricity' && row.unit === 'kWh') {
+    if (!row.builtIn) continue
+    if (GRID_ELECTRICITY_CATEGORIES.includes(row.category) && row.unit === 'kWh') {
       year.electricityKwh += row.amount
       year.electricityEntries += row.entries
     }

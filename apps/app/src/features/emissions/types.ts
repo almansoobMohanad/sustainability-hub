@@ -1,4 +1,5 @@
 import type { EntryStatus } from '@hub/shared/emissions'
+import type { FactorOrigin } from '@hub/shared/factors'
 
 /** GHG Protocol scopes. */
 export type Scope = 1 | 2 | 3
@@ -26,8 +27,10 @@ export type EmissionEntry = {
   unit: string
   /** The factor used, kept with the entry (later factor changes don't rewrite history) */
   kgCo2ePerUnit: number
-  /** The factor set it came from (an earlier year when the entry's year isn't published yet) */
+  /** The year the factor is for (an earlier year when the entry's year isn't published yet) */
   factorYear: number
+  /** Where the factor came from when the entry was calculated */
+  factorOrigin: FactorOrigin
   /** amount x factor, calculated by the server */
   co2eKg: number
   dataSource: string | null
@@ -46,7 +49,12 @@ export type EntryEvent = {
   createdAt: string
 }
 
-export type EmissionEntryDetail = EmissionEntry & { notes: string | null; events: EntryEvent[] }
+export type EmissionEntryDetail = EmissionEntry & {
+  notes: string | null
+  /** The reference of the company's own factor, as it was when the entry was calculated */
+  factorReference: string | null
+  events: EntryEvent[]
+}
 
 export type NewEmissionEntry = {
   sourceId: string

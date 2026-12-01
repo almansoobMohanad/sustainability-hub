@@ -9,6 +9,7 @@ import {
   latestReportablePeriod,
   periodBounds,
 } from '@hub/shared/emissions'
+import { FACTOR_ORIGINS } from '@hub/shared/factors'
 import { can } from '@hub/shared/permissions'
 import type { Auth } from '../auth/auth'
 import { requireCompany, type CompanyVariables } from '../auth/require-company'
@@ -17,7 +18,7 @@ import {
   co2eOf,
   decodeCursor,
   entryEvents,
-  entryNotes,
+  entryExtras,
   factorFor,
   findEntry,
   isTrackedSource,
@@ -62,8 +63,10 @@ const EntrySchema = z
     amount: z.number(),
     unit: z.string(),
     kgCo2ePerUnit: z.number(),
-    /** The factor set the factor came from (can be an earlier year) */
+    /** The year the factor is for (can be an earlier year) */
     factorYear: z.number().int(),
+    /** Where the factor came from when the entry was calculated */
+    factorOrigin: z.enum(FACTOR_ORIGINS),
     co2eKg: z.number(),
     dataSource: z.string().nullable(),
     status: z.enum(ENTRY_STATUSES),
@@ -77,6 +80,8 @@ const EntrySchema = z
 
 const EntryDetailSchema = EntrySchema.extend({
   notes: z.string().nullable(),
+  /** For a company's own factor: its reference when the entry was calculated */
+  factorReference: z.string().nullable(),
   events: z.array(
     z.object({
       action: z.string(),
@@ -400,7 +405,7 @@ export function emissionRoutes({ db, auth }: { db: Database; auth: Auth }) {
     }
     const { year, start, end } = periodBounds(input.period)
     const [{ factor, units }, scope, needsVerification] = await Promise.all([
-      factorFor(db, input.sourceId, input.unit, year),
+      factorFor(db, companyId, input.sourceId, input.unit, year),
       sourceScope(db, input.sourceId),
       requiresVerification(db, companyId),
     ])
@@ -430,6 +435,8 @@ export function emissionRoutes({ db, auth }: { db: Database; auth: Auth }) {
           amount: input.amount,
           unit: input.unit,
           factorYear: factor.year,
+          factorOrigin: factor.origin,
+          factorReference: factor.reference,
           kgCo2ePerUnit: factor.kgCo2ePerUnit,
           co2eKg: co2eOf(input.amount, factor.kgCo2ePerUnit),
           dataSource: input.dataSource,
@@ -455,8 +462,8 @@ export function emissionRoutes({ db, auth }: { db: Database; auth: Auth }) {
     const { id } = c.req.valid('param')
     const row = await findEntry(db, c.var.company.id, id)
     if (!row) return c.json(notFound, 404)
-    const [notes, events] = await Promise.all([entryNotes(db, id), entryEvents(db, c.var.company.id, id)])
-    return c.json({ ...toEntryJson(row), notes, events }, 200)
+    const [extras, events] = await Promise.all([entryExtras(db, id), entryEvents(db, c.var.company.id, id)])
+    return c.json({ ...toEntryJson(row), ...extras, events }, 200)
   })
 
   app.openapi(updateEntryRoute, async (c) => {
@@ -479,8 +486,9 @@ export function emissionRoutes({ db, auth }: { db: Database; auth: Auth }) {
     // A new month or unit needs the factor for it; otherwise the entry keeps the factor it had
     let factorYear = entry.factorYear
     let kgCo2ePerUnit = entry.kgCo2ePerUnit
+    let newOrigin: { factorOrigin: string; factorReference: string | null } | undefined
     if (period !== entry.period || unit !== entry.unit) {
-      const { factor, units } = await factorFor(db, entry.source.id, unit, year)
+      const { factor, units } = await factorFor(db, companyId, entry.source.id, unit, year)
       if (!factor) {
         return c.json(
           {
@@ -494,6 +502,7 @@ export function emissionRoutes({ db, auth }: { db: Database; auth: Auth }) {
       }
       factorYear = factor.year
       kgCo2ePerUnit = factor.kgCo2ePerUnit
+      newOrigin = { factorOrigin: factor.origin, factorReference: factor.reference }
     }
 
     // A corrected rejected entry goes back for review (or straight to verified with automatic verification)
@@ -524,6 +533,7 @@ export function emissionRoutes({ db, auth }: { db: Database; auth: Auth }) {
           unit,
           factorYear,
           kgCo2ePerUnit,
+          ...newOrigin,
           co2eKg: after.co2eKg,
           dataSource: after.dataSource,
           ...(changes.notes === undefined ? {} : { notes: changes.notes }),
@@ -532,8 +542,14 @@ export function emissionRoutes({ db, auth }: { db: Database; auth: Auth }) {
           reviewedBy: entry.status === 'rejected' ? null : row.reviewedById,
           reviewedAt: nextStatus === 'verified' ? new Date() : entry.status === 'rejected' ? null : row.reviewedAt,
         })
-        // Only if nobody verified/changed it since we read it
-        .where(and(eq(emissionEntries.id, id), eq(emissionEntries.status, entry.status)))
+        // Only if nobody verified/changed it since we read it (the electricity switch changes its source)
+        .where(
+          and(
+            eq(emissionEntries.id, id),
+            eq(emissionEntries.status, entry.status),
+            eq(emissionEntries.sourceId, entry.source.id),
+          ),
+        )
         .returning({ id: emissionEntries.id })
       if (updated.length === 0) return false
       await tx.insert(emissionEntryEvents).values([

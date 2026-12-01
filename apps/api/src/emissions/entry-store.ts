@@ -1,6 +1,7 @@
 import { alias, and, asc, count, eq, sql, type Database } from '@hub/db'
 import { companySettings, companySources, emissionEntries, emissionEntryEvents, emissionSources, users } from '@hub/db/schema'
 import { ENTRY_STATUSES, type EntryStatus } from '@hub/shared/emissions'
+import { isFactorOrigin, type FactorOrigin } from '@hub/shared/factors'
 import { factorValuesFor } from '../factors/factor-values'
 
 /*
@@ -24,6 +25,7 @@ const listColumns = {
   unit: emissionEntries.unit,
   kgCo2ePerUnit: emissionEntries.kgCo2ePerUnit,
   factorYear: emissionEntries.factorYear,
+  factorOrigin: emissionEntries.factorOrigin,
   co2eKg: emissionEntries.co2eKg,
   dataSource: emissionEntries.dataSource,
   status: emissionEntries.status,
@@ -61,6 +63,7 @@ export function toEntryJson(row: EntryRow) {
     unit: row.unit,
     kgCo2ePerUnit: row.kgCo2ePerUnit,
     factorYear: row.factorYear,
+    factorOrigin: (isFactorOrigin(row.factorOrigin) ? row.factorOrigin : 'uk-ghg') as FactorOrigin,
     co2eKg: row.co2eKg,
     dataSource: row.dataSource,
     status: (ENTRY_STATUSES as readonly string[]).includes(row.status) ? (row.status as EntryStatus) : 'pending',
@@ -175,9 +178,13 @@ export async function findEntry(db: Database, companyId: string, entryId: string
   return row ?? null
 }
 
-export async function entryNotes(db: Database, entryId: string) {
-  const [row] = await db.select({ notes: emissionEntries.notes }).from(emissionEntries).where(eq(emissionEntries.id, entryId))
-  return row?.notes ?? null
+/** What only the detail view shows: the notes, and an own factor's reference */
+export async function entryExtras(db: Database, entryId: string) {
+  const [row] = await db
+    .select({ notes: emissionEntries.notes, factorReference: emissionEntries.factorReference })
+    .from(emissionEntries)
+    .where(eq(emissionEntries.id, entryId))
+  return row ?? { notes: null, factorReference: null }
 }
 
 export async function entryEvents(db: Database, companyId: string, entryId: string) {
@@ -218,9 +225,9 @@ export async function isTrackedSource(db: Database, companyId: string, sourceId:
   return Boolean(row)
 }
 
-/** The factor for a source + unit in a reporting year (with the usual fallback to another year) */
-export async function factorFor(db: Database, sourceId: string, unit: string, year: number) {
-  const values = (await factorValuesFor(db, [sourceId], year)).get(sourceId) ?? []
+/** The company's factor for a source + unit in a reporting year (its own value, or the built-in one) */
+export async function factorFor(db: Database, companyId: string, sourceId: string, unit: string, year: number) {
+  const values = (await factorValuesFor(db, companyId, [sourceId], year)).get(sourceId) ?? []
   return { factor: values.find((value) => value.unit === unit) ?? null, units: values.map((value) => value.unit) }
 }
 

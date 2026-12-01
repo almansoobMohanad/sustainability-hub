@@ -3,22 +3,23 @@ import { month } from '../support/settings'
 
 /*
   The main path: add an entry with the form, find it on Entries as Pending,
-  verify it, and see it on the dashboard. The source is UK grid electricity,
-  which every sector template includes.
+  verify it, and see it on the dashboard. The source is grid electricity, which
+  every sector template includes (Peninsular Malaysia's: account.setup.ts).
 */
-const SOURCE = 'Electricity: UK'
+const SOURCE = 'Electricity: Peninsular Malaysia'
 
 test('add an entry, verify it and see it on the dashboard', async ({ page }) => {
   await page.goto('/emissions/new')
   await page.locator('label', { hasText: 'Scope 2' }).click()
   await page.locator('#category').click()
-  await page.getByRole('option', { name: 'UK electricity' }).click()
+  await page.getByRole('option', { name: 'Malaysia electricity' }).click()
   await page.locator('#sourceId').click()
   await page.getByRole('option').filter({ hasText: SOURCE }).click()
   await page.locator('#amount').fill('1200')
   await page.locator('#period').fill(month())
   // The calculation is shown before saving (the factor of that month's year)
   await expect(page.getByText(/t CO2e/).first()).toBeVisible()
+  await expect(page.getByText(/^Malaysia \d{4} factor$/)).toBeVisible()
   await page.getByRole('button', { name: 'Add entry' }).click()
 
   const added = toast(page, 'Entry added')

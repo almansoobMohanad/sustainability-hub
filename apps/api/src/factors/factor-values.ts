@@ -1,23 +1,36 @@
 import { z } from '@hono/zod-openapi'
-import { inArray, sql, type Database } from '@hub/db'
-import { emissionFactors, factorSets } from '@hub/db/schema'
+import { and, eq, inArray, or, sql, type Database } from '@hub/db'
+import { companyFactors, emissionFactors, emissionSources, factorSets } from '@hub/db/schema'
+import { FACTOR_ORIGINS, isFactorOrigin, type FactorOrigin } from '@hub/shared/factors'
 
 /*
-  "What is the factor for this source, for reporting year Y?"
+  "What is the factor for this source, for reporting year Y?" The ONE place
+  that decides it: forms, imports, entries and the source lists all ask here.
 
-  Each source + unit takes the value from the factor set of year Y. If that year
-  has no value (not published yet, e.g. early in a year, or the UK stopped
-  publishing that source), it takes the latest EARLIER year; only if there is
-  none, the earliest later one. The year actually used is always returned, so
-  the app can say "2025 factors" instead of hiding the fallback.
+  1. The company's OWN value for the source + unit, if it has one for year Y or
+     earlier (the latest of those): an own value applies from its year on, until
+     a newer own value. Years before the first own value keep the built-in
+     factor. (A company's own source has no built-in factor, so for it the
+     earliest own value also covers the years before it.)
+  2. Otherwise the built-in factor of year Y. If that year has none (not
+     published yet, or no longer published), the latest EARLIER year; only if
+     there is none, the earliest later one.
+
+  Where the value comes from and its year are always returned (and stored with
+  entries), so the app never hides a fallback. Own values are looked up for ONE
+  company, the one asking: pass its id, or null for the built-in factors only.
 */
 
 export const FactorValueSchema = z
   .object({
     unit: z.string().openapi({ example: 'litres' }),
     kgCo2ePerUnit: z.number().openapi({ example: 2.57082 }),
-    /** The factor set the value comes from (can differ from the requested year) */
+    /** The year the value is for (can differ from the requested year) */
     year: z.number().int(),
+    /** A built-in library, or the company's own value */
+    origin: z.enum(FACTOR_ORIGINS),
+    /** Own values: where the value comes from (the evidence); null for built-in factors */
+    reference: z.string().nullable(),
   })
   .openapi('FactorValue')
 
@@ -49,17 +62,17 @@ const unitRank = (unit: string) => {
   return rank < 0 ? UNIT_ORDER.length : rank
 }
 
-/** Factor values for many sources at once (one query): sourceId -> values, units in display order */
-export async function factorValuesFor(db: Database, sourceIds: string[], year: number) {
-  const bySource = new Map<string, FactorValue[]>()
-  if (sourceIds.length === 0) return bySource
+const originOf = (libraryCode: string): FactorOrigin => (isFactorOrigin(libraryCode) ? libraryCode : 'uk-ghg')
 
-  const rows = await db
+/** The built-in factors (the same for every company) */
+async function builtInValues(db: Database, sourceIds: string[], year: number) {
+  return db
     .selectDistinctOn([emissionFactors.sourceId, emissionFactors.unit], {
       sourceId: emissionFactors.sourceId,
       unit: emissionFactors.unit,
       kgCo2ePerUnit: emissionFactors.kgCo2ePerUnit,
       year: factorSets.year,
+      library: factorSets.libraryCode,
     })
     .from(emissionFactors)
     .innerJoin(factorSets, sql`${factorSets.id} = ${emissionFactors.factorSetId}`)
@@ -71,22 +84,74 @@ export async function factorValuesFor(db: Database, sourceIds: string[], year: n
       sql`(${factorSets.year} <= ${year}) desc`,
       sql`abs(${factorSets.year} - ${year})`,
     )
+}
 
-  for (const { sourceId, ...value } of rows) {
+/** One company's own values that apply in year Y */
+async function ownValues(db: Database, companyId: string, sourceIds: string[], year: number) {
+  return db
+    .selectDistinctOn([companyFactors.sourceId, companyFactors.unit], {
+      sourceId: companyFactors.sourceId,
+      unit: companyFactors.unit,
+      kgCo2ePerUnit: companyFactors.kgCo2ePerUnit,
+      year: companyFactors.year,
+      reference: companyFactors.reference,
+    })
+    .from(companyFactors)
+    .innerJoin(emissionSources, eq(emissionSources.id, companyFactors.sourceId))
+    .where(
+      and(
+        eq(companyFactors.organizationId, companyId),
+        inArray(companyFactors.sourceId, sourceIds),
+        // Later years count only for the company's own sources (a built-in source has its own factor until then)
+        or(sql`${companyFactors.year} <= ${year}`, eq(emissionSources.organizationId, companyId)),
+      ),
+    )
+    .orderBy(
+      companyFactors.sourceId,
+      companyFactors.unit,
+      sql`(${companyFactors.year} <= ${year}) desc`,
+      sql`abs(${companyFactors.year} - ${year})`,
+    )
+}
+
+/**
+ * Factor values for many sources at once (two queries, whatever their number):
+ * sourceId -> values, units in display order. `companyId`: whose own values
+ * count; null = built-in factors only.
+ */
+export async function factorValuesFor(db: Database, companyId: string | null, sourceIds: string[], year: number) {
+  const bySource = new Map<string, FactorValue[]>()
+  if (sourceIds.length === 0) return bySource
+
+  const [builtIn, own] = await Promise.all([
+    builtInValues(db, sourceIds, year),
+    companyId ? ownValues(db, companyId, sourceIds, year) : [],
+  ])
+  for (const { sourceId, ...value } of own) {
+    bySource.set(sourceId, [...(bySource.get(sourceId) ?? []), { ...value, origin: 'company' }])
+  }
+  for (const { sourceId, library, ...value } of builtIn) {
     const values = bySource.get(sourceId) ?? []
-    values.push(value)
-    bySource.set(sourceId, values)
+    if (values.some((existing) => existing.unit === value.unit)) continue // the company's own value wins
+    bySource.set(sourceId, [...values, { ...value, origin: originOf(library), reference: null }])
   }
   for (const values of bySource.values()) values.sort((a, b) => unitRank(a.unit) - unitRank(b.unit))
   return bySource
 }
 
-/** The units a source has in any year (to validate a chosen default unit) */
-export async function unitsFor(db: Database, sourceIds: string[]) {
-  const rows = await db
-    .selectDistinct({ sourceId: emissionFactors.sourceId, unit: emissionFactors.unit })
-    .from(emissionFactors)
-    .where(inArray(emissionFactors.sourceId, sourceIds))
+/** The units a source has in any year, own values included (to validate a chosen default unit) */
+export async function unitsFor(db: Database, companyId: string, sourceIds: string[]) {
+  const [builtIn, own] = await Promise.all([
+    db
+      .selectDistinct({ sourceId: emissionFactors.sourceId, unit: emissionFactors.unit })
+      .from(emissionFactors)
+      .where(inArray(emissionFactors.sourceId, sourceIds)),
+    db
+      .selectDistinct({ sourceId: companyFactors.sourceId, unit: companyFactors.unit })
+      .from(companyFactors)
+      .where(and(eq(companyFactors.organizationId, companyId), inArray(companyFactors.sourceId, sourceIds))),
+  ])
+  const rows = [...builtIn, ...own]
   const bySource = new Map<string, Set<string>>()
   for (const row of rows) {
     const units = bySource.get(row.sourceId) ?? new Set<string>()

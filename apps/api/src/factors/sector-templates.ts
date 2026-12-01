@@ -1,5 +1,12 @@
-import { and, eq, inArray, UK_FACTOR_LIBRARY, type Database } from '@hub/db'
+import { and, inArray, isNotNull, UK_FACTOR_LIBRARY, type Database } from '@hub/db'
 import { emissionSources } from '@hub/db/schema'
+import {
+  GRID_REGIONS,
+  GRID_SOURCES,
+  isGridRegion,
+  type ElectricityRegion,
+  type GridRegion,
+} from '@hub/shared/factors'
 import type { Sector } from '@hub/shared/sectors'
 
 /*
@@ -19,6 +26,8 @@ import type { Sector } from '@hub/shared/sectors'
     only for freight sent with other companies (Scope 3, tonne.km).
   - Each item has the unit offered first when entering data (people can pick
     any unit the source has).
+  - Electricity is listed as the UK's and replaced by the company's own grid
+    (templateFor): grids differ far too much to use another country's.
 */
 
 type TemplateItem = { key: string; unit: string }
@@ -109,7 +118,14 @@ export const SECTOR_TEMPLATES: Record<Sector, TemplateItem[]> = {
 
 export type ResolvedTemplateItem = { sourceId: string; defaultUnit: string }
 
-let resolved: Promise<{ templates: Record<Sector, ResolvedTemplateItem[]>; missingKeys: string[] }> | undefined
+let resolved:
+  | Promise<{
+      templates: Record<Sector, ResolvedTemplateItem[]>
+      /** Each grid's electricity source */
+      grids: Partial<Record<GridRegion, string>>
+      missingKeys: string[]
+    }>
+  | undefined
 
 /**
  * Template keys -> source ids (looked up once, then kept in memory: the
@@ -117,12 +133,24 @@ let resolved: Promise<{ templates: Record<Sector, ResolvedTemplateItem[]>; missi
  */
 export function resolveSectorTemplates(db: Database) {
   resolved ??= (async () => {
-    const keys = [...new Set(Object.values(SECTOR_TEMPLATES).flat().map((item) => item.key))]
+    const gridKeys = GRID_REGIONS.map((region) => GRID_SOURCES[region].key)
+    const keys = [...new Set([...Object.values(SECTOR_TEMPLATES).flat().map((item) => item.key), ...gridKeys])]
     const rows = await db
-      .select({ id: emissionSources.id, key: emissionSources.key })
+      .select({ id: emissionSources.id, key: emissionSources.key, library: emissionSources.libraryCode })
       .from(emissionSources)
-      .where(and(eq(emissionSources.libraryCode, UK_FACTOR_LIBRARY), inArray(emissionSources.key, keys)))
-    const idByKey = new Map(rows.map((row) => [row.key, row.id]))
+      .where(and(isNotNull(emissionSources.libraryCode), inArray(emissionSources.key, keys)))
+    const libraryOfKey = new Map(GRID_REGIONS.map((region) => [GRID_SOURCES[region].key, GRID_SOURCES[region].library]))
+    const idByKey = new Map(
+      rows
+        .filter((row) => row.library === (libraryOfKey.get(row.key) ?? UK_FACTOR_LIBRARY))
+        .map((row) => [row.key, row.id]),
+    )
+    const grids = Object.fromEntries(
+      GRID_REGIONS.flatMap((region) => {
+        const id = idByKey.get(GRID_SOURCES[region].key)
+        return id ? [[region, id]] : []
+      }),
+    ) as Partial<Record<GridRegion, string>>
     const templates = Object.fromEntries(
       Object.entries(SECTOR_TEMPLATES).map(([sector, items]) => [
         sector,
@@ -132,13 +160,26 @@ export function resolveSectorTemplates(db: Database) {
         }),
       ]),
     ) as Record<Sector, ResolvedTemplateItem[]>
-    return { templates, missingKeys: keys.filter((key) => !idByKey.has(key)) }
+    return { templates, grids, missingKeys: keys.filter((key) => !idByKey.has(key)) }
   })()
   // Don't cache a failure (e.g. the database was briefly unreachable)
   resolved.catch(() => {
     resolved = undefined
   })
   return resolved
+}
+
+/**
+ * One sector's suggested sources, with the electricity source of the company's
+ * grid (none for "another country": there's no built-in factor for it).
+ */
+export async function templateFor(db: Database, sector: Sector, region: ElectricityRegion): Promise<ResolvedTemplateItem[]> {
+  const { templates, grids } = await resolveSectorTemplates(db)
+  const own = isGridRegion(region) ? grids[region] : undefined
+  return templates[sector].flatMap((item) => {
+    if (item.sourceId !== grids.uk) return [item]
+    return own ? [{ ...item, sourceId: own }] : []
+  })
 }
 
 /** Called at startup: a typo or a library change shows up in the log immediately. */

@@ -1,3 +1,5 @@
+import { FACTOR_ORIGIN_TITLES, type FactorOrigin } from '@hub/shared/factors'
+
 /** Display helpers for emission factors. */
 
 /** 3104.16462 -> "3,104.16", 0.13096 -> "0.13096" (enough digits for small factors, not too many for big ones) */
@@ -39,4 +41,26 @@ export function selectableYears(libraryYears: number[], now = new Date()) {
   const first = Math.min(...libraryYears, now.getFullYear())
   const last = Math.max(now.getFullYear(), ...libraryYears)
   return Array.from({ length: last - first + 1 }, (_, index) => last - index)
+}
+
+/**
+ * Where a factor comes from and, when it's for another year than the reporting
+ * year, why that one is used. For the (i) and the year badge.
+ */
+export function factorSourceText(
+  factor: { origin: FactorOrigin; year: number; reference: string | null },
+  year: number,
+) {
+  if (factor.origin === 'company') {
+    const from = `Your company's own factor for ${factor.year}${factor.reference ? ` (${factor.reference})` : ''}.`
+    if (factor.year === year) return from
+    return factor.year < year
+      ? `${from} It applies until a newer one is added.`
+      : `${from} There is no earlier one, so it is used for ${year} too.`
+  }
+  const from = `${FACTOR_ORIGIN_TITLES[factor.origin]}, ${factor.year}.`
+  if (factor.year === year) return from
+  return factor.year < year
+    ? `${from} There is no ${year} factor for this source yet, so the latest earlier one is used.`
+    : `${from} There is no ${year} factor for this source, so the earliest available one is used.`
 }

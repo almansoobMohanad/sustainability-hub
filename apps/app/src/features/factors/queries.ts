@@ -5,23 +5,35 @@ import {
   useMutation,
   useQueryClient,
 } from '@tanstack/react-query'
+import type { ElectricityRegion, FactorOrigin } from '@hub/shared/factors'
 import type { Sector } from '@hub/shared/sectors'
 import { api } from '@/lib/api'
 
 /*
-  Emission factor library and the sources a company tracks (GET/POST/DELETE
-  /api/v1/...). Pages use these query options and hooks, never fetch directly.
+  The built-in emission factors and the sources a company tracks (GET/POST/
+  DELETE /api/v1/...). Pages use these query options and hooks, never fetch
+  directly. The company's own sources and factors: own-factors.ts.
 */
 
 export type Scope = 1 | 2 | 3
 
-export type FactorValue = { unit: string; kgCo2ePerUnit: number; year: number }
+export type FactorValue = {
+  unit: string
+  kgCo2ePerUnit: number
+  /** The year the value is for (can differ from the year asked for) */
+  year: number
+  origin: FactorOrigin
+  /** Own factors: where the value comes from */
+  reference: string | null
+}
 
 export type EmissionSource = {
   id: string
   scope: Scope
   category: string
   name: string
+  /** The company's own source (not built in) */
+  own: boolean
 }
 
 export type SourceWithFactors = EmissionSource & { factors: FactorValue[] }
@@ -29,10 +41,9 @@ export type CompanySource = SourceWithFactors & { defaultUnit: string | null }
 export type TemplateSource = EmissionSource & { defaultUnit: string }
 
 export type FactorLibrary = {
-  title: string
-  publisher: string
-  licence: string
-  licenceUrl: string
+  /** Every built-in library, the main one (UK) first, for the attribution */
+  libraries: { code: string; title: string; publisher: string; licence: string; licenceUrl: string }[]
+  /** The main library's years */
   years: { year: number; version: string; sourceUrl: string }[]
 }
 
@@ -45,11 +56,11 @@ export const factorLibraryQueryOptions = queryOptions({
   staleTime: LIBRARY_STALE_TIME,
 })
 
-/** One sector's suggested sources, fetched only when that sector is chosen */
-export const sectorTemplateQueryOptions = (sector: Sector) =>
+/** One sector's suggested sources (with the region's electricity), fetched only when that sector is chosen */
+export const sectorTemplateQueryOptions = (sector: Sector, region: ElectricityRegion) =>
   queryOptions({
-    queryKey: ['sector-templates', sector],
-    queryFn: () => api<{ sector: Sector; sources: TemplateSource[] }>(`/sector-templates/${sector}`),
+    queryKey: ['sector-templates', sector, region],
+    queryFn: () => api<{ sector: Sector; sources: TemplateSource[] }>(`/sector-templates/${sector}?region=${region}`),
     staleTime: LIBRARY_STALE_TIME,
     select: (data) => data.sources,
   })
@@ -101,6 +112,8 @@ export type CompanySettings = {
   requireVerification: boolean
   /** The year reductions are measured against (SEDG); null until an Admin chooses one */
   baselineYear: number | null
+  /** The company's electricity grid; null until an Admin chooses one */
+  electricityRegion: ElectricityRegion | null
 }
 
 export const companySettingsQueryOptions = (companyId: string) =>

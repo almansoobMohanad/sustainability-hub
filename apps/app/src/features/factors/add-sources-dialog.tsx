@@ -7,6 +7,7 @@ import { Input } from '@hub/ui/components/input'
 import { Label } from '@hub/ui/components/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@hub/ui/components/select'
 import { Skeleton } from '@hub/ui/components/skeleton'
+import type { ElectricityRegion } from '@hub/shared/factors'
 import { SECTOR_INFO, type Sector } from '@hub/shared/sectors'
 import { errorMessage } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
@@ -31,9 +32,13 @@ type Props = {
   companyId: string
   year: number
   sector: Sector | null
+  /** The company's electricity grid (for the suggested electricity source) */
+  region: ElectricityRegion
   trackedIds: Set<string>
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Nothing in the library fits: make an own source instead */
+  onCreateOwn: () => void
 }
 
 /** The value, but only after it stopped changing for `delay` ms (search while typing) */
@@ -48,7 +53,16 @@ function useDebounced<T>(value: T, delay = 250) {
 
 const ALL = 'all'
 
-export function AddSourcesDialog({ companyId, year, sector, trackedIds, open, onOpenChange }: Props) {
+export function AddSourcesDialog({
+  companyId,
+  year,
+  sector,
+  region,
+  trackedIds,
+  open,
+  onOpenChange,
+  onCreateOwn,
+}: Props) {
   const searchId = useId()
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState<Scope | null>(null)
@@ -59,7 +73,7 @@ export function AddSourcesDialog({ companyId, year, sector, trackedIds, open, on
   const [error, setError] = useState<string | null>(null)
   const add = useAddCompanySources(companyId)
 
-  const template = useQuery({ ...sectorTemplateQueryOptions(sector ?? 'other'), enabled: open && sector !== null })
+  const template = useQuery({ ...sectorTemplateQueryOptions(sector ?? 'other', region), enabled: open && sector !== null })
   const categories = useQuery({ ...sourceCategoriesQueryOptions(scope), enabled: open })
   const results = useInfiniteQuery({ ...librarySearchQueryOptions({ q, scope, category, year }), enabled: open })
   const items = results.data?.pages.flatMap((page) => page.items) ?? []
@@ -90,6 +104,15 @@ export function AddSourcesDialog({ companyId, year, sector, trackedIds, open, on
   const isTracked = (id: string) => trackedIds.has(id) || justAdded.has(id)
   const filtering = Boolean(q || scope || category)
   const suggestions = sector && !filtering ? (template.data ?? []).filter((source) => !isTracked(source.id)) : []
+
+  /** The dialog stays mounted, so closing it clears the search */
+  function reset() {
+    setQuery('')
+    setScope(null)
+    setCategory(null)
+    setJustAdded(new Set())
+    setError(null)
+  }
 
   async function addSources(sources: { sourceId: string; defaultUnit?: string | null }[]) {
     setError(null)
@@ -130,13 +153,7 @@ export function AddSourcesDialog({ companyId, year, sector, trackedIds, open, on
       open={open}
       onOpenChange={(next) => {
         onOpenChange(next)
-        if (!next) {
-          setQuery('')
-          setScope(null)
-          setCategory(null)
-          setJustAdded(new Set())
-          setError(null)
-        }
+        if (!next) reset()
       }}
     >
       <DialogContent className="flex max-h-[85svh] flex-col gap-4 sm:max-w-2xl">
@@ -248,7 +265,20 @@ export function AddSourcesDialog({ companyId, year, sector, trackedIds, open, on
                 {errorMessage(results.error)}
               </p>
             ) : items.length === 0 ? (
-              <p className="mt-3 text-sm text-muted-foreground">No sources match. Try fewer or different words.</p>
+              <div className="mt-3 flex flex-col items-start gap-3 text-sm text-muted-foreground">
+                <p>No sources match. Try fewer or different words, or add it as your own source with your own factor.</p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="rounded-full"
+                  onClick={() => {
+                    reset()
+                    onCreateOwn()
+                  }}
+                >
+                  New source
+                </Button>
+              </div>
             ) : (
               <>
                 <ul className="divide-y">
