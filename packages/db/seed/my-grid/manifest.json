@@ -1,0 +1,34 @@
+{
+  "format": 1,
+  "publisher": "Energy Commission of Malaysia (Suruhanjaya Tenaga)",
+  "title": "Grid Emission Factor (GEF) in Malaysia, 2022-2024 (Provisional)",
+  "licence": "source document",
+  "licenceUrl": "https://myenergystats.st.gov.my/documents/d/guest/grid-emission-factor-gef-in-malaysia-2022-2024-provisional-",
+  "sourcesSha256": "ea0554bb3acfe74f412a5de722ed73408aade4ecd166cc8a959677271413adbb",
+  "sets": [
+    {
+      "year": 2022,
+      "version": "provisional, 23-02-2026",
+      "file": "factors-2022.json",
+      "factorCount": 3,
+      "contentSha256": "07ce9bbae8ab61a97b135574e11a152f9575d2c99c70110fb2e9aaa19a54fcf9",
+      "sourceUrl": "https://myenergystats.st.gov.my/documents/d/guest/grid-emission-factor-gef-in-malaysia-2022-2024-provisional-"
+    },
+    {
+      "year": 2023,
+      "version": "provisional, 23-02-2026",
+      "file": "factors-2023.json",
+      "factorCount": 3,
+      "contentSha256": "6d2689971a34afbe707359113bc656089192fe79ddfbf915f734eb15b13cbe71",
+      "sourceUrl": "https://myenergystats.st.gov.my/documents/d/guest/grid-emission-factor-gef-in-malaysia-2022-2024-provisional-"
+    },
+    {
+      "year": 2024,
+      "version": "provisional, 23-02-2026",
+      "file": "factors-2024.json",
+      "factorCount": 3,
+      "contentSha256": "fd0625c61c7bf608b427a5e9ee9a44e5277d6984245aa5dc4bf9546ade54bbd1",
+      "sourceUrl": "https://myenergystats.st.gov.my/documents/d/guest/grid-emission-factor-gef-in-malaysia-2022-2024-provisional-"
+    }
+  ]
+}

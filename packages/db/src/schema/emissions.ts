@@ -50,6 +50,10 @@ export const emissionEntries = pgTable(
     */
     factorYear: smallint().notNull(),
     kgCo2ePerUnit: numeric({ mode: 'number' }).notNull(),
+    /** Where it came from: one of FACTOR_ORIGINS in @hub/shared/factors (entries older than own factors: the UK's) */
+    factorOrigin: text().notNull().default('uk-ghg'),
+    /** For a company's own factor: its reference at that moment (later edits never change it) */
+    factorReference: text(),
     /** amount x kgCo2ePerUnit, calculated by the API (never trusted from the browser) */
     co2eKg: numeric({ mode: 'number' }).notNull(),
     dataSource: text(),
@@ -85,12 +89,15 @@ export const emissionEntries = pgTable(
     index('emission_entries_company_pending_idx')
       .on(table.organizationId, table.periodStart.desc(), table.createdAt.desc(), table.id.desc())
       .where(sql`${table.status} = 'pending'`),
+    // "Is this source used?" (deleting a company's own source) and the entries of some sources (electricity switch)
+    index('emission_entries_source_idx').on(table.sourceId, table.organizationId),
     // "Entries from this import" and undoing an import; most entries have no import, so partial
     index('emission_entries_import_idx')
       .on(table.importId)
       .where(sql`${table.importId} is not null`),
     check('emission_entries_status_check', sql`${table.status} in ('pending', 'verified', 'rejected')`),
     check('emission_entries_scope_check', sql`${table.scope} between 1 and 3`),
+    check('emission_entries_factor_origin_check', sql`${table.factorOrigin} in ('uk-ghg', 'my-grid', 'company')`),
     check('emission_entries_amount_check', sql`${table.amount} > 0`),
     check('emission_entries_period_check', sql`${table.periodEnd} >= ${table.periodStart}`),
   ],
