@@ -1,6 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto'
 import { afterAll, expect, inject } from 'vitest'
 import { createDb, sql } from '@hub/db'
+import type { AiConfig } from '../../src/ai/config'
 import { createApp } from '../../src/app'
 import { createAuth } from '../../src/auth/auth'
 import type { Email, Mailer } from '../../src/email/mailer'
@@ -23,8 +24,18 @@ export const PASSWORD = 'correct-horse-battery-staple'
 
 export type ApiResponse<T = any> = { status: number; body: T; headers: Headers }
 
+/** No AI, unless a test file passes its own (with a fake provider: tests never call a real one) */
+const NO_AI: AiConfig = {
+  call: () => {
+    throw new Error('This test must not call an AI provider')
+  },
+  hub: null,
+  vault: null,
+  allowUntested: false,
+}
+
 /** Starts an API for one test file; closed automatically after the file's tests. */
-export function createTestApi() {
+export function createTestApi({ ai = NO_AI }: { ai?: AiConfig } = {}) {
   const { db, pool } = createDb(inject('databaseUrl'))
   const emails: Email[] = []
   const mailer: Mailer = {
@@ -39,7 +50,7 @@ export function createTestApi() {
     secret: 'test-secret-that-is-at-least-32-characters-long',
     checkBreachedPasswords: false,
   })
-  const app = createApp({ db, auth, trustedProxyHops: 0, googleSignIn: false, logRequests: false })
+  const app = createApp({ db, auth, ai, trustedProxyHops: 0, googleSignIn: false, logRequests: false })
   afterAll(() => pool.end())
 
   /** The latest email to `to` whose subject matches (sending happens in the background: wait briefly). */
@@ -102,6 +113,7 @@ export class Person {
 
   get = <T = any>(path: string) => this.request<T>('GET', path)
   post = <T = any>(path: string, body: unknown = {}) => this.request<T>('POST', path, body)
+  put = <T = any>(path: string, body: unknown) => this.request<T>('PUT', path, body)
   patch = <T = any>(path: string, body: unknown) => this.request<T>('PATCH', path, body)
   delete = <T = any>(path: string) => this.request<T>('DELETE', path)
 

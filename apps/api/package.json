@@ -15,10 +15,14 @@
     "lint": "eslint .",
     "test": "vitest run",
     "auth:schema": "auth generate --config src/auth/cli-config.ts --output ../../packages/db/src/schema/auth.ts --yes && node scripts/finish-auth-schema.mjs",
+    "ai:compare": "tsx src/tools/ai-compare.ts",
+    "ai:admin": "tsx src/tools/ai-admin.ts",
+    "ai:admin:supabase": "node ../../scripts/with-env-file.mjs .env.supabase tsx src/tools/ai-admin.ts",
     "db:latency": "tsx src/tools/db-latency.ts",
     "db:latency:supabase": "node ../../scripts/with-env-file.mjs .env.supabase tsx src/tools/db-latency.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.14.0",
     "@hono/node-server": "^2.1.8",
     "@hono/zod-openapi": "^1.6.3",
     "@hub/db": "workspace:*",
