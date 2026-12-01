@@ -36,7 +36,8 @@ export const Route = createFileRoute('/_app')({
     if (me.companies.length === 0) throw redirect({ to: '/create-company' })
     if (!me.activeCompanyId) {
       await authClient.organization.setActive({ organizationId: me.companies[0]!.id })
-      me = await queryClient.fetchQuery(meQueryOptions)
+      // staleTime 0: without it, fetchQuery returns the answer from a moment ago (still no active company)
+      me = await queryClient.fetchQuery({ ...meQueryOptions, staleTime: 0 })
     }
     return { session, me }
   },
