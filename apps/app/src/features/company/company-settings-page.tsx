@@ -15,6 +15,7 @@ import { ROLE_DESCRIPTIONS, can } from '@hub/shared/permissions'
 import { SECTORS, SECTOR_INFO, type Sector } from '@hub/shared/sectors'
 import { PageHeader } from '@/components/page-header'
 import { PageBody, PageSection, PageTitle } from '@/components/page-layout'
+import { AiSection } from '@/features/ai/ai-section'
 import { companySettingsQueryOptions, useUpdateCompanySettings } from '@/features/factors/queries'
 import { errorMessage } from '@/lib/api'
 import { authClient } from '@/lib/auth-client'
@@ -26,8 +27,8 @@ import { RolePill } from './role-pill'
 
 /*
   Company settings: name, sector, electricity grid, how entries are verified,
-  the baseline year (Admins change them; everyone sees them) and your own role. One flat section per setting,
-  each saved on its own (its Save button appears once something changed);
+  the baseline year (Admins change them; everyone sees them), AI drafting
+  (Admins and Managers) and your own role. One flat section per setting, each saved on its own (its Save button appears once something changed);
   outcomes are toasts.
 */
 export function CompanySettingsPage() {
@@ -80,6 +81,8 @@ export function CompanySettingsPage() {
           >
             <BaselineSetting companyId={company.id} canEdit={canEdit} />
           </PageSection>
+
+          <AiSection companyId={company.id} role={me.role} />
 
           <PageSection id="settings-role" title="Your role" info="Roles are given and changed on the Members page.">
             <div className="flex flex-col gap-2">
