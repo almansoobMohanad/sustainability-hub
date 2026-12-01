@@ -11,6 +11,7 @@ import {
   type ImportColumn,
   type ImportRowInput,
 } from '@hub/shared/imports'
+import type { FactorOrigin } from '@hub/shared/factors'
 import { factorValuesFor, type FactorValue } from '../factors/factor-values'
 import { co2eOf } from './entry-store'
 
@@ -41,6 +42,8 @@ export type CheckedEntry = {
   amount: number
   unit: string
   factorYear: number
+  factorOrigin: FactorOrigin
+  factorReference: string | null
   kgCo2ePerUnit: number
   co2eKg: number
   dataSource: string | null
@@ -65,13 +68,14 @@ type SourceMatch = { ok: true; source: TrackedSource } | { ok: false; message: s
  * when only one of the company's sources has it. Never a guess between several.
  */
 function sourceMatcher(sources: TrackedSource[]) {
-  const byLabel = new Map<string, TrackedSource>()
+  // Labels are normally unique, but a new year of a library could add one an own source already has
+  const byLabel = new Map<string, TrackedSource[]>()
   const byName = new Map<string, TrackedSource[]>()
   const byLastPart = new Map<string, TrackedSource[]>()
   const add = (map: Map<string, TrackedSource[]>, key: string, source: TrackedSource) =>
     map.set(key, [...(map.get(key) ?? []), source])
   for (const source of sources) {
-    byLabel.set(normalizeLabel(sourceLabel(source)), source)
+    add(byLabel, normalizeLabel(sourceLabel(source)), source)
     add(byName, normalizeLabel(source.name), source)
     const last = source.path.at(-1) ?? source.name
     add(byLastPart, normalizeLabel(last), source)
@@ -79,8 +83,14 @@ function sourceMatcher(sources: TrackedSource[]) {
 
   return (text: string): SourceMatch => {
     const key = normalizeLabel(text)
-    const exact = byLabel.get(key)
-    if (exact) return { ok: true, source: exact }
+    const exact = byLabel.get(key) ?? []
+    if (exact.length === 1) return { ok: true, source: exact[0] }
+    if (exact.length > 1) {
+      return {
+        ok: false,
+        message: `"${text}" matches ${exact.length} of your sources with the same name. Rename your own source on the Emission sources page`,
+      }
+    }
     for (const map of [byName, byLastPart]) {
       const found = map.get(key) ?? []
       if (found.length === 1) return { ok: true, source: found[0] }
@@ -192,11 +202,12 @@ export async function checkImportRows(db: Database, companyId: string, rows: Imp
   }
   const factorsByYear = new Map<number, Map<string, FactorValue[]>>(
     await Promise.all(
-      [...sourcesByYear].map(async ([year, ids]) => [year, await factorValuesFor(db, [...ids], year)] as const),
+      [...sourcesByYear].map(async ([year, ids]) => [year, await factorValuesFor(db, companyId, [...ids], year)] as const),
     ),
   )
 
-  // 4. Unknown names: in the library but not tracked, or a likely typo?
+  // 4. Unknown names: known but not tracked, or a likely typo? Only the built-in sources
+  // and this company's own ones: other companies' sources must never show up here.
   const unknownNames = [...new Set(checked.filter((row) => row.unknownSource).map((row) => normalizeLabel(row.sourceText!)))]
   const inLibrary = new Set<string>()
   if (unknownNames.length > 0) {
@@ -204,8 +215,9 @@ export async function checkImportRows(db: Database, companyId: string, rows: Imp
       .select({ label: sql<string>`lower(${emissionSources.category} || ' · ' || ${emissionSources.name})`, name: sql<string>`lower(${emissionSources.name})` })
       .from(emissionSources)
       .where(
-        sql`lower(${emissionSources.category} || ' · ' || ${emissionSources.name}) = any(${toTextArray(unknownNames)}::text[])
-            or lower(${emissionSources.name}) = any(${toTextArray(unknownNames)}::text[])`,
+        sql`(${emissionSources.libraryCode} is not null or ${emissionSources.organizationId} = ${companyId})
+            and (lower(${emissionSources.category} || ' · ' || ${emissionSources.name}) = any(${toTextArray(unknownNames)}::text[])
+              or lower(${emissionSources.name}) = any(${toTextArray(unknownNames)}::text[]))`,
       )
     for (const row of found) inLibrary.add(row.label).add(row.name)
   }
@@ -263,6 +275,8 @@ export async function checkImportRows(db: Database, companyId: string, rows: Imp
         amount: row.amount,
         unit,
         factorYear: factor.year,
+        factorOrigin: factor.origin,
+        factorReference: factor.reference,
         kgCo2ePerUnit: factor.kgCo2ePerUnit,
         co2eKg: co2eOf(row.amount, factor.kgCo2ePerUnit),
         dataSource: row.dataSource,

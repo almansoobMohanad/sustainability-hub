@@ -1,13 +1,17 @@
 import { createRoute, z } from '@hono/zod-openapi'
-import { and, asc, eq, inArray, UK_FACTOR_LIBRARY, type Database } from '@hub/db'
+import { and, asc, eq, inArray, type Database } from '@hub/db'
 import { companySettings, companySources, emissionSources } from '@hub/db/schema'
+import { ELECTRICITY_REGIONS, isElectricityRegion } from '@hub/shared/factors'
 import { can } from '@hub/shared/permissions'
 import { SECTORS, isSector } from '@hub/shared/sectors'
 import type { Auth } from '../auth/auth'
 import { requireCompany, type CompanyVariables } from '../auth/require-company'
 import { requireSession } from '../auth/require-session'
 import { factorValuesFor, unitsFor } from '../factors/factor-values'
+import { visibleTo } from '../factors/own-factors'
 import { createRouter, currentYear, errorResponse, forbidden } from './common'
+import { registerCompanyFactorRoutes } from './company-factors'
+import { registerElectricityRoutes } from './electricity'
 import { SourceWithFactorsSchema, sourceColumns } from './factor-library'
 
 /*
@@ -22,10 +26,12 @@ const MAX_COMPANY_SOURCES = 300
   Always the session's active company (requireCompany), never an id from the request.
 
     GET    /api/v1/company/settings                 everyone in the company
-    PATCH  /api/v1/company/settings                 Admin (sector, verification, baseline year)
+    PATCH  /api/v1/company/settings                 Admin (sector, verification, baseline year, electricity region)
     GET    /api/v1/company/sources?year=2026        everyone: the sources + factors for that year (max 300)
     POST   /api/v1/company/sources                  Admin, Manager: add sources
     DELETE /api/v1/company/sources/{sourceId}       Admin, Manager: stop tracking one
+    .../company/own-sources..., .../sources/{id}/factors...   own sources and factors (routes/company-factors.ts)
+    .../company/electricity                                   the electricity grid (routes/electricity.ts)
 */
 
 const SettingsSchema = z
@@ -35,6 +41,8 @@ const SettingsSchema = z
     requireVerification: z.boolean(),
     /** The year reductions are measured against (SEDG reductions); null until chosen */
     baselineYear: z.number().int().nullable(),
+    /** The company's electricity grid; null until chosen (companies older than this setting) */
+    electricityRegion: z.enum(ELECTRICITY_REGIONS).nullable(),
   })
   .openapi('CompanySettings')
 
@@ -69,6 +77,8 @@ const patchSettingsRoute = createRoute({
               sector: z.enum(SECTORS).nullable().optional(),
               requireVerification: z.boolean().optional(),
               baselineYear: z.number().int().min(1990).nullable().optional(),
+              // Only the setting; routes/electricity.ts also changes the sources and existing entries
+              electricityRegion: z.enum(ELECTRICITY_REGIONS).optional(),
             })
             .refine((changes) => Object.keys(changes).length > 0, 'Nothing to change'),
         },
@@ -160,6 +170,8 @@ const removeSourceRoute = createRoute({
 export function companyRoutes({ db, auth }: { db: Database; auth: Auth }) {
   const app = createRouter<{ Variables: CompanyVariables }>()
   app.use('/v1/company/*', requireSession(auth), requireCompany(db))
+  registerCompanyFactorRoutes(app, { db, maxTracked: MAX_COMPANY_SOURCES })
+  registerElectricityRoutes(app, { db, maxTracked: MAX_COMPANY_SOURCES })
 
   async function readSettings(companyId: string) {
     const [row] = await db
@@ -167,6 +179,7 @@ export function companyRoutes({ db, auth }: { db: Database; auth: Auth }) {
         sector: companySettings.sector,
         requireVerification: companySettings.requireVerification,
         baselineYear: companySettings.baselineYear,
+        electricityRegion: companySettings.electricityRegion,
       })
       .from(companySettings)
       .where(eq(companySettings.organizationId, companyId))
@@ -174,6 +187,7 @@ export function companyRoutes({ db, auth }: { db: Database; auth: Auth }) {
       sector: isSector(row?.sector) ? row.sector : null,
       requireVerification: row?.requireVerification ?? true,
       baselineYear: row?.baselineYear ?? null,
+      electricityRegion: isElectricityRegion(row?.electricityRegion) ? row.electricityRegion : null,
     }
   }
 
@@ -199,9 +213,10 @@ export function companyRoutes({ db, auth }: { db: Database; auth: Auth }) {
       .from(companySources)
       .innerJoin(emissionSources, eq(emissionSources.id, companySources.sourceId))
       .where(eq(companySources.organizationId, c.var.company.id))
-      .orderBy(asc(emissionSources.scope), asc(emissionSources.sortOrder))
+      .orderBy(asc(emissionSources.scope), asc(emissionSources.sortOrder), asc(emissionSources.name))
     const factors = await factorValuesFor(
       db,
+      c.var.company.id,
       rows.map((row) => row.id),
       year,
     )
@@ -216,7 +231,8 @@ export function companyRoutes({ db, auth }: { db: Database; auth: Auth }) {
     const known = await db
       .select({ id: emissionSources.id })
       .from(emissionSources)
-      .where(and(eq(emissionSources.libraryCode, UK_FACTOR_LIBRARY), inArray(emissionSources.id, ids)))
+      // Built-in sources and this company's own: another company's source "does not exist"
+      .where(and(inArray(emissionSources.id, ids), visibleTo(c.var.company.id)))
     if (known.length !== ids.length) {
       return c.json({ error: { code: 'unknown_source', message: 'One or more sources do not exist.' } }, 400)
     }
@@ -241,7 +257,7 @@ export function companyRoutes({ db, auth }: { db: Database; auth: Auth }) {
     }
 
     // A default unit the source doesn't have is ignored (the first unit is offered instead)
-    const units = await unitsFor(db, ids)
+    const units = await unitsFor(db, c.var.company.id, ids)
     const rows = ids.map((sourceId) => {
       const defaultUnit = requested.find((item) => item.sourceId === sourceId)?.defaultUnit ?? null
       return {

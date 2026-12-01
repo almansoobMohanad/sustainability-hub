@@ -1,17 +1,20 @@
 import { createRoute, z } from '@hono/zod-openapi'
-import { and, asc, count, eq, inArray, sql, UK_FACTOR_LIBRARY, type Database } from '@hub/db'
+import { and, asc, count, eq, inArray, isNotNull, sql, UK_FACTOR_LIBRARY, type Database } from '@hub/db'
 import { emissionSources, factorLibraries, factorSets } from '@hub/db/schema'
+import { ELECTRICITY_REGIONS } from '@hub/shared/factors'
 import { SECTORS } from '@hub/shared/sectors'
 import type { Auth } from '../auth/auth'
 import { requireSession, type AuthVariables } from '../auth/require-session'
 import { FactorValueSchema, factorValuesFor } from '../factors/factor-values'
-import { resolveSectorTemplates } from '../factors/sector-templates'
+import { resolveSectorTemplates, templateFor } from '../factors/sector-templates'
 import { createRouter, currentYear, errorResponse } from './common'
 
 /*
-  The emission factor library (the same for every company), for signed-in people.
+  The built-in emission factors (the same for every company), for signed-in
+  people: the UK library and Malaysian grid electricity, searched as one list.
+  Companies' own sources are never in here (routes/company-factors.ts).
 
-    GET /api/v1/factor-library                  what it is (publisher, licence), which years exist
+    GET /api/v1/factor-library                  what they are (publisher, licence), which years exist
     GET /api/v1/emission-sources                search + filter, ONE PAGE at a time (cursor)
     GET /api/v1/emission-sources/categories     the categories (with counts) for filter menus
     GET /api/v1/sector-templates/{sector}       the sources suggested for one sector
@@ -29,6 +32,8 @@ export const SourceSchema = z
     scope: z.number().int().min(1).max(3),
     category: z.string().openapi({ example: 'Fuels' }),
     name: z.string().openapi({ example: 'Liquid fuels · Diesel (average biofuel blend)' }),
+    /** The company's own source (not built in) */
+    own: z.boolean(),
   })
   .openapi('EmissionSource')
 
@@ -43,7 +48,11 @@ export const sourceColumns = {
   scope: emissionSources.scope,
   category: emissionSources.category,
   name: emissionSources.name,
+  own: sql<boolean>`${emissionSources.organizationId} is not null`,
 }
+
+/** Built-in sources only: every query here needs it (companies' own sources share the table) */
+const builtIn = isNotNull(emissionSources.libraryCode)
 
 const YearQuery = z.coerce
   .number()
@@ -55,13 +64,14 @@ const YearQuery = z.coerce
 
 /*
   Keyset pagination: the cursor is the position of the last row sent,
-  "<scope>-<sortOrder>". The next page starts after it, using the
-  (library, scope, sort_order) index directly. Unlike OFFSET, the database
-  never reads and throws away the rows of earlier pages, so page 30 costs the
-  same as page 1.
+  "<scope>-<sortOrder>-<id>" (two libraries can have a source at the same
+  position, so the id decides; without it a page break there would skip one).
+  The next page starts after it, using the built-in order index directly.
+  Unlike OFFSET, the database never reads and throws away the rows of earlier
+  pages, so page 30 costs the same as page 1.
 */
-const CURSOR = /^([1-3])-(\d{1,9})$/
-const encodeCursor = (row: { scope: number; sortOrder: number }) => `${row.scope}-${row.sortOrder}`
+const CURSOR = /^([1-3])-(\d{1,9})-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/
+const encodeCursor = (row: { scope: number; sortOrder: number; id: string }) => `${row.scope}-${row.sortOrder}-${row.id}`
 
 const libraryRoute = createRoute({
   method: 'get',
@@ -80,6 +90,16 @@ const libraryRoute = createRoute({
               licence: z.string(),
               licenceUrl: z.string(),
               years: z.array(z.object({ year: z.number().int(), version: z.string(), sourceUrl: z.string() })),
+              /** Every built-in library, for the attribution (the fields above describe the main one, the UK's) */
+              libraries: z.array(
+                z.object({
+                  code: z.string(),
+                  title: z.string(),
+                  publisher: z.string(),
+                  licence: z.string(),
+                  licenceUrl: z.string(),
+                }),
+              ),
             })
             .openapi('FactorLibrary'),
         },
@@ -161,7 +181,15 @@ const templateRoute = createRoute({
   path: '/v1/sector-templates/{sector}',
   tags: ['Emission factors'],
   summary: "The emission sources suggested for one sector",
-  request: { params: z.object({ sector: z.enum(SECTORS) }) },
+  request: {
+    params: z.object({ sector: z.enum(SECTORS) }),
+    query: z.object({
+      region: z
+        .enum(ELECTRICITY_REGIONS)
+        .default('uk')
+        .openapi({ description: "The company's electricity grid: decides which electricity source is suggested" }),
+    }),
+  },
   responses: {
     200: {
       description: 'The template (a few dozen sources at most)',
@@ -189,15 +217,17 @@ export function factorLibraryRoutes({ db, auth }: { db: Database; auth: Auth }) 
   app.use('/v1/sector-templates/*', requireSession(auth))
 
   app.openapi(libraryRoute, async (c) => {
-    const [library] = await db
+    const libraries = await db
       .select({
+        code: factorLibraries.code,
         title: factorLibraries.title,
         publisher: factorLibraries.publisher,
         licence: factorLibraries.licence,
         licenceUrl: factorLibraries.licenceUrl,
       })
       .from(factorLibraries)
-      .where(eq(factorLibraries.code, UK_FACTOR_LIBRARY))
+      .orderBy(sql`${factorLibraries.code} <> ${UK_FACTOR_LIBRARY}`, asc(factorLibraries.code))
+    const library = libraries.find((row) => row.code === UK_FACTOR_LIBRARY)
     if (!library) {
       return c.json({ error: { code: 'library_not_loaded', message: 'The emission factor library is not loaded.' } }, 503)
     }
@@ -206,7 +236,8 @@ export function factorLibraryRoutes({ db, auth }: { db: Database; auth: Auth }) 
       .from(factorSets)
       .where(eq(factorSets.libraryCode, UK_FACTOR_LIBRARY))
       .orderBy(asc(factorSets.year))
-    return c.json({ ...library, years }, 200)
+    const { title, publisher, licence, licenceUrl } = library
+    return c.json({ title, publisher, licence, licenceUrl, years, libraries }, 200)
   })
 
   app.openapi(searchRoute, async (c) => {
@@ -218,7 +249,7 @@ export function factorLibraryRoutes({ db, auth }: { db: Database; auth: Auth }) 
     // Every word must appear ("diesel van" finds "Vans · Average · Diesel"); served by the trigram index
     const words = (q ?? '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8)
     const filters = [
-      eq(emissionSources.libraryCode, UK_FACTOR_LIBRARY),
+      builtIn,
       scope ? eq(emissionSources.scope, scope) : undefined,
       category ? eq(emissionSources.category, category) : undefined,
       sectorIds ? inArray(emissionSources.id, sectorIds) : undefined,
@@ -226,7 +257,7 @@ export function factorLibraryRoutes({ db, auth }: { db: Database; auth: Auth }) 
     ]
     const position = cursor ? CURSOR.exec(cursor)! : null
     const afterCursor = position
-      ? sql`(${emissionSources.scope}, ${emissionSources.sortOrder}) > (${Number(position[1])}, ${Number(position[2])})`
+      ? sql`(${emissionSources.scope}, ${emissionSources.sortOrder}, ${emissionSources.id}) > (${Number(position[1])}, ${Number(position[2])}, ${position[3]}::uuid)`
       : undefined
 
     const [rows, total] = await Promise.all([
@@ -234,7 +265,7 @@ export function factorLibraryRoutes({ db, auth }: { db: Database; auth: Auth }) 
         .select({ ...sourceColumns, sortOrder: emissionSources.sortOrder })
         .from(emissionSources)
         .where(and(...filters, afterCursor))
-        .orderBy(asc(emissionSources.scope), asc(emissionSources.sortOrder))
+        .orderBy(asc(emissionSources.scope), asc(emissionSources.sortOrder), asc(emissionSources.id))
         .limit(limit + 1), // one extra row tells whether there is a next page
       // Counting every match costs a little, so only for the first page
       position
@@ -249,13 +280,21 @@ export function factorLibraryRoutes({ db, auth }: { db: Database; auth: Auth }) 
     const page = rows.slice(0, limit)
     const factors = await factorValuesFor(
       db,
+      null, // the built-in factors: this is the library, the same for everyone
       page.map((row) => row.id),
       year,
     )
     return c.json(
       {
         year,
-        items: page.map(({ id, scope, category, name }) => ({ id, scope, category, name, factors: factors.get(id) ?? [] })),
+        items: page.map(({ id, scope, category, name, own }) => ({
+          id,
+          scope,
+          category,
+          name,
+          own,
+          factors: factors.get(id) ?? [],
+        })),
         nextCursor: rows.length > limit ? encodeCursor(page[page.length - 1]) : null,
         total,
       },
@@ -268,7 +307,7 @@ export function factorLibraryRoutes({ db, auth }: { db: Database; auth: Auth }) 
     const categories = await db
       .select({ scope: emissionSources.scope, category: emissionSources.category, count: count() })
       .from(emissionSources)
-      .where(and(eq(emissionSources.libraryCode, UK_FACTOR_LIBRARY), scope ? eq(emissionSources.scope, scope) : undefined))
+      .where(and(builtIn, scope ? eq(emissionSources.scope, scope) : undefined))
       .groupBy(emissionSources.scope, emissionSources.category)
       .orderBy(asc(emissionSources.scope), sql`min(${emissionSources.sortOrder})`)
     return c.json({ categories }, 200)
@@ -276,7 +315,7 @@ export function factorLibraryRoutes({ db, auth }: { db: Database; auth: Auth }) 
 
   app.openapi(templateRoute, async (c) => {
     const { sector } = c.req.valid('param')
-    const items = (await resolveSectorTemplates(db)).templates[sector]
+    const items = await templateFor(db, sector, c.req.valid('query').region)
     const unitById = new Map(items.map((item) => [item.sourceId, item.defaultUnit]))
     // Library order (scope 1, 2, 3, then the publisher's order), like every other list
     const sources = items.length

@@ -46,6 +46,39 @@ async function addEntry(source: Source, unit: string, amount: number, period: st
   return Number(added.body.co2eKg)
 }
 
+test('Malaysian electricity counts as electricity; own sources only count in the scope totals', async () => {
+  const other = await createCompany(api, { template: false })
+  const own = async (scope: number, category: string, unit: string) => {
+    const created = await other.admin.post('/v1/company/own-sources', {
+      scope,
+      category,
+      name: 'Ours',
+      unit,
+      value: { year: 2024, kgCo2ePerUnit: 2, reference: 'Test' },
+    })
+    expect(created.status, JSON.stringify(created.body)).toBe(201)
+    return created.body.id as string
+  }
+  const { body } = await other.admin.get('/v1/emission-sources?q=sarawak')
+  const grid = body.items[0].id
+  await other.admin.post('/v1/company/sources', { sources: [{ sourceId: grid, defaultUnit: 'kWh' }] })
+  // Own sources whose category has the same name as a built-in one
+  const ownElectricity = await own(2, 'UK electricity', 'kWh')
+  const ownWater = await own(3, 'Water supply', 'cubic metres')
+  const ownWaste = await own(3, 'Waste disposal', 'tonnes')
+  await other.admin.patch('/v1/company/settings', { requireVerification: false })
+  for (const [sourceId, unit] of [[grid, 'kWh'], [ownElectricity, 'kWh'], [ownWater, 'cubic metres'], [ownWaste, 'tonnes']]) {
+    const added = await other.admin.post('/v1/emissions/entries', { sourceId, unit, amount: 1000, period: '2024-03' })
+    expect(added.status, JSON.stringify(added.body)).toBe(201)
+  }
+  const { automatic } = await report(other.admin, 2024)
+  expect(automatic.electricity).toEqual({ value: 1000, note: 'From 1 verified entry' })
+  expect(automatic.purchasedWater).toBeUndefined()
+  expect(automatic.wasteGenerated).toBeUndefined()
+  expect(automatic.scope2.value).toBeCloseTo((1000 * 0.199 + 1000 * 2) / 1000, 3)
+  expect(automatic.scope3.value).toBe(4)
+})
+
 const report = async (person: Person, year: number) => {
   const response = await person.get(`/v1/reports/sedg/${year}`)
   expect(response.status, JSON.stringify(response.body)).toBe(200)

@@ -1,5 +1,6 @@
 import { createDb, loadFactorLibrary, runMigrations } from '@hub/db'
 import { databaseConfigProblem, databaseLabel, describeDatabase, readCaCertificate, unreachableHint } from '../database-config'
+import { describeLibraries } from '../factors/library-log'
 import { checkSectorTemplates } from '../factors/sector-templates'
 import { waitForDatabase } from '../wait-for-database'
 
@@ -60,11 +61,7 @@ try {
   const started = Date.now()
   const library = await loadFactorLibrary(db)
   if (!library.loaded) throw new Error(`Emission factor library NOT loaded: ${library.reason}`)
-  if (library.reloadedYears.length > 0 || library.sourcesReloaded) {
-    console.log(`Emission factor library loaded: UK ${library.reloadedYears.join(', ') || '(sources only)'} in ${Date.now() - started} ms.`)
-  } else {
-    console.log(`Emission factor library is up to date (UK ${library.years[0]}-${library.years.at(-1)}).`)
-  }
+  console.log(describeLibraries(library, Date.now() - started))
   await checkSectorTemplates(db)
 } catch (error) {
   console.error('Database update failed:', error)

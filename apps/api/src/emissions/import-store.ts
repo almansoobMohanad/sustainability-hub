@@ -153,6 +153,8 @@ export async function saveImport(db: Database, input: NewImport) {
         amount: entry.amount,
         unit: entry.unit,
         factorYear: entry.factorYear,
+        factorOrigin: entry.factorOrigin,
+        factorReference: entry.factorReference,
         kgCo2ePerUnit: entry.kgCo2ePerUnit,
         co2eKg: entry.co2eKg,
         dataSource: entry.dataSource,
