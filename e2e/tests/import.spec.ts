@@ -10,7 +10,7 @@ const FILE = 'e2e-import.csv'
 test('import entries from a CSV file and undo the import', async ({ page }) => {
   const csv = [
     'Month,Source,Amount,Unit',
-    `${month(1)},UK electricity · Electricity generated · Electricity: UK,850,kWh`,
+    `${month(1)},Malaysia electricity · Grid electricity · Electricity: Peninsular Malaysia,850,kWh`,
     `${month(1)},Water supply · Water supply,12,cubic metres`,
   ].join('\n')
 

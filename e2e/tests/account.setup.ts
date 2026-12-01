@@ -4,7 +4,8 @@ import { ACCOUNT_STATE, newAccount, saveAccount } from '../support/settings'
 
 /*
   Runs first: a new person signs up, confirms their email from the
-  verification email, and creates a company with a sector template. The
+  verification email, and creates a company with a sector template on the
+  Peninsular Malaysia electricity grid. The
   signed-in browser state is saved for the other tests.
 */
 test('sign up, verify the email and create a company', async ({ page }) => {
@@ -24,8 +25,12 @@ test('sign up, verify the email and create a company', async ({ page }) => {
   await page.getByLabel('Company name').fill(account.company)
   await page.getByLabel('Sector').click()
   await page.getByRole('option', { name: 'Office and professional services' }).click()
-  // The sector's template: the sources the company will track
+  await page.getByLabel('Electricity grid').click()
+  await page.getByRole('option', { name: 'Peninsular Malaysia' }).click()
+  // The template: the sources the company will track, with its own grid's electricity
   await expect(page.getByText('Emission sources to track')).toBeVisible()
+  await expect(page.getByText('Electricity: Peninsular Malaysia')).toBeVisible()
+  await expect(page.getByText('Electricity: UK')).toBeHidden()
   await page.getByRole('button', { name: 'Create company' }).click()
 
   await page.waitForURL((url) => url.pathname === '/')
