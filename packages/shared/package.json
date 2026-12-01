@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
+    "./ai": "./src/ai.ts",
     "./emissions": "./src/emissions.ts",
     "./esg-ready": "./src/esg-ready.ts",
     "./factors": "./src/factors.ts",

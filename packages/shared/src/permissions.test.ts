@@ -28,6 +28,7 @@ test('who may do what', () => {
       'emissions:verify',
       'sources:update',
       'reports:update',
+      'ai:manage',
     ],
     manager: ['emissions:create', 'emissions:verify', 'sources:update', 'reports:update'],
     member: ['emissions:create'],

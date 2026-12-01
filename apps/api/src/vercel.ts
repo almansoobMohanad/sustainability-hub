@@ -2,6 +2,7 @@ import { getRequestListener } from '@hono/node-server'
 import { waitUntil } from '@vercel/functions'
 import { attachDatabasePool } from '@vercel/functions/db-connections'
 import { createDb } from '@hub/db'
+import { createAiConfig, describeAi } from './ai/config'
 import { createApp } from './app'
 import { createAuth } from './auth/auth'
 import { createSmtpMailer, keepAliveWhileSending } from './email/mailer'
@@ -50,9 +51,13 @@ const auth = createAuth({
   google: googleOAuth,
 })
 
+const ai = createAiConfig(env, { localDatabase: target.kind === 'local' })
+console.log(describeAi(ai))
+
 const app = createApp({
   db,
   auth,
+  ai,
   trustedProxyHops: env.TRUST_PROXY_HOPS,
   clientIpHeader: env.CLIENT_IP_HEADER ?? 'x-real-ip',
   googleSignIn: Boolean(googleOAuth),

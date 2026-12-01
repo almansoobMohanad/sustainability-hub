@@ -8,8 +8,10 @@ import { secureHeaders } from 'hono/secure-headers'
 import type { Database } from '@hub/db'
 import { appContentSecurityPolicy, serveAppFiles } from './app-files'
 import { SECURE_HEADERS } from './security-headers'
+import type { AiConfig } from './ai/config'
 import type { Auth } from './auth/auth'
 import { clientIp } from './auth/client-ip'
+import { aiRoutes } from './routes/ai'
 import { authOptionsRoutes } from './routes/auth-options'
 import { companyRoutes } from './routes/company'
 import { emissionRoutes } from './routes/emissions'
@@ -38,6 +40,8 @@ export type ApiError = { error: { code: string; message: string } }
 type AppDeps = {
   db: Database
   auth: Auth
+  /** What AI this server offers (ai/config.ts) */
+  ai: AiConfig
   /** See TRUST_PROXY_HOPS in env.ts */
   trustedProxyHops: number
   /** See CLIENT_IP_HEADER in env.ts */
@@ -64,6 +68,7 @@ function redactSecrets(line: string) {
 export function createApp({
   db,
   auth,
+  ai,
   trustedProxyHops,
   clientIpHeader,
   appFiles,
@@ -85,6 +90,7 @@ export function createApp({
   app.route('/', emissionRoutes({ db, auth }))
   app.route('/', sedgRoutes({ db, auth }))
   app.route('/', esgReadyRoutes({ db, auth }))
+  app.route('/', aiRoutes({ db, auth, ai }))
 
   // Authentication: everything under /api/auth is handled by Better Auth.
   // Auth requests are small; refuse big bodies before they're read.
