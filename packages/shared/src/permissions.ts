@@ -28,7 +28,9 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
  * Every action that can be allowed. The first three groups are checked by
  * Better Auth itself (company settings, memberships, invitations); the rest
  * by our own endpoints. "sources" = which emission sources the company tracks;
- * "reports" = the disclosure reports (SEDG), which Members can't see at all.
+ * "reports" = the disclosure reports (SEDG), which Members can't see at all
+ * (using AI to draft them needs it too); "ai" = turning AI on or off and the
+ * company's own API key.
  */
 export const statements = {
   organization: ['update', 'delete'],
@@ -37,6 +39,7 @@ export const statements = {
   emissions: ['create', 'verify'],
   sources: ['update'],
   reports: ['update'],
+  ai: ['manage'],
 } as const
 
 type Statements = typeof statements
@@ -51,6 +54,7 @@ export const rolePermissions = {
     emissions: ['create', 'verify'],
     sources: ['update'],
     reports: ['update'],
+    ai: ['manage'],
   },
   manager: {
     emissions: ['create', 'verify'],

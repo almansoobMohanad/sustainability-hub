@@ -12,3 +12,5 @@ export * from './factors'
 export * from './emissions'
 // Reports (SEDG, ESG Ready) and their edit history
 export * from './reports'
+// AI drafting: connections, companies' own keys (encrypted), allowances and usage
+export * from './ai'
