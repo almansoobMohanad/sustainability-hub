@@ -17,7 +17,7 @@ export class ApiRequestError extends Error {
   }
 }
 
-type Options = { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; json?: unknown; signal?: AbortSignal }
+type Options = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; json?: unknown; signal?: AbortSignal }
 
 export async function api<T>(path: string, { method = 'GET', json, signal }: Options = {}): Promise<T> {
   const response = await fetch(`/api/v1${path}`, {

@@ -25,6 +25,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@hub/ui/components/skeleton'
 import { Textarea } from '@hub/ui/components/textarea'
 import { ENTRY_LIMITS, PERIOD_PATTERN, type EntryActions } from '@hub/shared/emissions'
+import { ELECTRICITY_REGION_LABELS, factorLabel, isElectricityRegion, isFactorOrigin } from '@hub/shared/factors'
 import { formatFactor, perUnit, unitLabel } from '@/features/factors/format'
 import { companySourcesQueryOptions } from '@/features/factors/queries'
 import { errorMessage } from '@/lib/api'
@@ -51,6 +52,8 @@ const EVENT_LABELS: Record<EntryEvent['action'], string> = {
 }
 
 function describeEvent(event: EntryEvent) {
+  const { electricityRegion } = event.details
+  if (isElectricityRegion(electricityRegion)) return describeGridChange(event, ELECTRICITY_REGION_LABELS[electricityRegion])
   const who = event.details.automatic ? 'automatically (company setting)' : `by ${event.actor?.name ?? 'a former member'}`
   const extra =
     event.action === 'rejected' && typeof event.details.reason === 'string'
@@ -61,6 +64,13 @@ function describeEvent(event: EntryEvent) {
           ? ' (with others)'
           : importText(event.details.import)
   return `${EVENT_LABELS[event.action]} ${who}${extra}`
+}
+
+/** An Admin changed the company's electricity grid and moved this entry to it */
+function describeGridChange(event: EntryEvent, region: string) {
+  const who = `by ${event.actor?.name ?? 'a former member'}`
+  if (event.action !== 'updated') return `${EVENT_LABELS[event.action]} ${who}: its numbers changed`
+  return `Electricity grid changed to ${region} ${who}${changesText(event.details)}`
 }
 
 /** "from fuel-2025.xlsx, row 14" for entries added by a spreadsheet import */
@@ -79,11 +89,26 @@ function showValue(field: string, value: unknown) {
   return String(value)
 }
 
+/** A factor in the history: "Malaysia 2024 (0.74)" */
+function showFactor(value: unknown) {
+  const { origin, year, value: kg } = (value ?? {}) as { origin?: unknown; year?: unknown; value?: unknown }
+  return isFactorOrigin(origin) && typeof year === 'number' && typeof kg === 'number'
+    ? `${factorLabel(origin, year)} (${formatFactor(kg)})`
+    : 'unknown'
+}
+
 function changesText(details: Record<string, unknown>) {
   const changes = (details.changes ?? {}) as Record<string, { from: unknown; to: unknown }>
   const parts = Object.entries(changes)
-    .filter(([field]) => field !== 'co2eKg')
-    .map(([field, { from, to }]) => `${field === 'dataSource' ? 'data source' : field} ${showValue(field, from)} to ${showValue(field, to)}`)
+    // Emissions follow from the rest, except when only the factor changed
+    .filter(([field]) => field !== 'co2eKg' || 'factor' in changes)
+    .filter(([field]) => field !== 'source')
+    .sort(([a], [b]) => Number(a === 'co2eKg') - Number(b === 'co2eKg'))
+    .map(([field, { from, to }]) => {
+      if (field === 'factor') return `factor ${showFactor(from)} to ${showFactor(to)}`
+      if (field === 'co2eKg') return `emissions ${formatNumber(Number(from), 2)} to ${formatNumber(Number(to), 2)} kg CO2e`
+      return `${field === 'dataSource' ? 'data source' : field} ${showValue(field, from)} to ${showValue(field, to)}`
+    })
   if (details.notesChanged) parts.push('notes')
   return parts.length ? `: ${parts.join(', ')}` : ''
 }
@@ -109,8 +134,9 @@ export function EntryDetailDialog({
     ['Activity', `${formatNumber(current.amount)} ${unitLabel(current.unit)}`],
     [
       'Factor',
-      `${formatFactor(current.kgCo2ePerUnit)} ${perUnit(current.unit)} (UK ${current.factorYear}${current.factorYear !== current.reportingYear ? `, used for ${current.reportingYear}` : ''})`,
+      `${formatFactor(current.kgCo2ePerUnit)} ${perUnit(current.unit)} (${factorLabel(current.factorOrigin, current.factorYear)}${current.factorYear !== current.reportingYear ? `, used for ${current.reportingYear}` : ''})`,
     ],
+    ...(detail.data?.factorReference ? [['Factor reference', detail.data.factorReference] as [string, ReactNode]] : []),
     ['Emissions', `${formatNumber(current.co2eKg, 2)} kg CO2e (${formatTonnes(current.co2eKg, 3)} t)`],
     ['Data source', current.dataSource ?? 'Not given'],
   ]
@@ -450,7 +476,8 @@ export function DeleteEntryDialog({
         <AlertDialogFooter>
           <AlertDialogCancel className="rounded-full">Cancel</AlertDialogCancel>
           <AlertDialogAction
-            className="rounded-full bg-destructive text-white hover:bg-destructive/90"
+            variant="destructive"
+            className="rounded-full"
             disabled={busy}
             onClick={async (event) => {
               event.preventDefault() // keep the dialog open until it's done

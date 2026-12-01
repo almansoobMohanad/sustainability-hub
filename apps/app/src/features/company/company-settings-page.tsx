@@ -20,12 +20,13 @@ import { errorMessage } from '@/lib/api'
 import { authClient } from '@/lib/auth-client'
 import { NETWORK_ERROR_MESSAGE } from '@/features/auth/auth-errors'
 import { companyErrorMessage } from './company-errors'
+import { ElectricitySetting } from './electricity-setting'
 import { meQueryOptions, useMe } from './me'
 import { RolePill } from './role-pill'
 
 /*
-  Company settings: name, sector, how entries are verified, the baseline year (Admins change
-  them; everyone sees them) and your own role. One flat section per setting,
+  Company settings: name, sector, electricity grid, how entries are verified,
+  the baseline year (Admins change them; everyone sees them) and your own role. One flat section per setting,
   each saved on its own (its Save button appears once something changed);
   outcomes are toasts.
 */
@@ -58,6 +59,14 @@ export function CompanySettingsPage() {
             info="Used to suggest emission sources. Changing it doesn't change the sources you track; the Add sources dialog on Emission sources then suggests the new sector's sources."
           >
             <SectorSetting companyId={company.id} canEdit={canEdit} />
+          </PageSection>
+
+          <PageSection
+            id="settings-electricity"
+            title="Electricity"
+            info="The electricity grid you buy from. Grids differ a lot, so this decides which factor your electricity entries use. You see what changes before it is saved."
+          >
+            <ElectricitySetting companyId={company.id} canEdit={canEdit} />
           </PageSection>
 
           <PageSection id="settings-verification" title="Verification" info="How new emission entries are reviewed. A change applies to new entries only.">

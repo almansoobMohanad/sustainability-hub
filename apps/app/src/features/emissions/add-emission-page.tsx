@@ -14,12 +14,13 @@ import { toast } from '@hub/ui/components/sonner'
 import { Textarea } from '@hub/ui/components/textarea'
 import { cn } from '@hub/ui/lib/utils'
 import { ENTRY_LIMITS, PERIOD_PATTERN } from '@hub/shared/emissions'
+import { factorLabel } from '@hub/shared/factors'
 import { can } from '@hub/shared/permissions'
 import { InfoTip } from '@/components/info-tip'
 import { PageHeader } from '@/components/page-header'
 import { PageBody, PageSection, PageTitle } from '@/components/page-layout'
 import { useMe } from '@/features/company/me'
-import { formatFactor, perUnit, unitLabel } from '@/features/factors/format'
+import { factorSourceText, formatFactor, perUnit, unitLabel } from '@/features/factors/format'
 import { companySourcesQueryOptions, type CompanySource } from '@/features/factors/queries'
 import { ImportDialog } from '@/features/imports/import-dialog'
 import { errorMessage } from '@/lib/api'
@@ -585,14 +586,8 @@ function Result({
           ·
         </span>
         <span className="inline-flex items-center gap-1 whitespace-nowrap align-middle">
-          UK {factor.year} factor
-          <InfoTip label="About this emission factor">
-            {factor.year === year
-              ? `UK Government GHG Conversion Factors ${factor.year}.`
-              : factor.year < year
-                ? `UK Government GHG Conversion Factors ${factor.year}. There is no ${year} factor for this source yet, so the latest earlier one is used.`
-                : `UK Government GHG Conversion Factors ${factor.year}. There is no ${year} factor for this source, so the earliest available one is used.`}
-          </InfoTip>
+          {factorLabel(factor.origin, factor.year)} factor
+          <InfoTip label="About this emission factor">{factorSourceText(factor, year)}</InfoTip>
         </span>
       </>
     )

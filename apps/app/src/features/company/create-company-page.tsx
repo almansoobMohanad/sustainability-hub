@@ -11,6 +11,7 @@ import { Input } from '@hub/ui/components/input'
 import { Label } from '@hub/ui/components/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@hub/ui/components/select'
 import { Skeleton } from '@hub/ui/components/skeleton'
+import { ELECTRICITY_REGIONS, ELECTRICITY_REGION_LABELS, type ElectricityRegion } from '@hub/shared/factors'
 import { ROLE_LABELS, isRole } from '@hub/shared/permissions'
 import { SECTORS, SECTOR_INFO, type Sector } from '@hub/shared/sectors'
 import { authClient } from '@/lib/auth-client'
@@ -27,6 +28,7 @@ import { companySlug } from './slug'
 const schema = z.object({
   name: z.string().trim().min(2, 'Enter at least 2 characters').max(100, 'Use at most 100 characters'),
   sector: z.enum(SECTORS, { error: 'Choose the sector closest to what your company does' }),
+  electricityRegion: z.enum(ELECTRICITY_REGIONS, { error: 'Choose where your company buys its electricity' }),
 })
 type Values = z.infer<typeof schema>
 
@@ -34,8 +36,8 @@ type Values = z.infer<typeof schema>
   After signing up (or when someone has no company): create a company and
   become its Admin, or join one they've been invited to.
 
-  The sector picks a template of emission sources (what the company will
-  measure); people untick what doesn't apply. Everything can be changed later
+  The sector and the electricity grid pick a template of emission sources (what
+  the company will measure); people untick what doesn't apply. Everything can be changed later
   on the Emission sources page.
 */
 export function CreateCompanyPage() {
@@ -53,9 +55,14 @@ export function CreateCompanyPage() {
   } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { name: '' } })
 
   const sector = useWatch({ control, name: 'sector' }) as Sector | undefined
-  // Only the chosen sector's template is fetched (a few dozen sources)
-  const templates = useQuery({ ...sectorTemplateQueryOptions(sector ?? 'other'), enabled: sector !== undefined })
-  const templateSources = sector ? (templates.data ?? []) : []
+  const region = useWatch({ control, name: 'electricityRegion' }) as ElectricityRegion | undefined
+  const showTemplate = sector !== undefined && region !== undefined
+  // Only the chosen template is fetched (a few dozen sources)
+  const templates = useQuery({
+    ...sectorTemplateQueryOptions(sector ?? 'other', region ?? 'other'),
+    enabled: showTemplate,
+  })
+  const templateSources = showTemplate ? (templates.data ?? []) : []
   // Unticked sources, per sector (switching sectors keeps each one's choices)
   const [unticked, setUnticked] = useState<Partial<Record<Sector, Set<string>>>>({})
   const isTicked = (id: string) => !(sector && unticked[sector]?.has(id))
@@ -71,7 +78,7 @@ export function CreateCompanyPage() {
     })
   }
 
-  async function onSubmit({ name, sector }: Values) {
+  async function onSubmit({ name, sector, electricityRegion }: Values) {
     setFormError(null)
     try {
       // The new company becomes the active one automatically, and its creator its Admin
@@ -83,7 +90,7 @@ export function CreateCompanyPage() {
       forgetCompanyData(queryClient)
       const chosen = templateSources.filter((source) => isTicked(source.id))
       try {
-        await api('/company/settings', { method: 'PATCH', json: { sector } })
+        await api('/company/settings', { method: 'PATCH', json: { sector, electricityRegion } })
         if (chosen.length > 0) {
           await api('/company/sources', {
             method: 'POST',
@@ -188,7 +195,44 @@ export function CreateCompanyPage() {
           )}
         </div>
 
-        {sector ? (
+        <div className="space-y-2">
+          <Label htmlFor="electricity">Electricity grid</Label>
+          <Controller
+            control={control}
+            name="electricityRegion"
+            render={({ field }) => (
+              <Select value={field.value ?? ''} onValueChange={field.onChange}>
+                <SelectTrigger
+                  id="electricity"
+                  className="w-full"
+                  aria-invalid={Boolean(errors.electricityRegion)}
+                  aria-describedby={errors.electricityRegion ? 'electricity-error' : 'electricity-hint'}
+                  onBlur={field.onBlur}
+                >
+                  <SelectValue placeholder="Choose where you buy electricity" />
+                </SelectTrigger>
+                <SelectContent>
+                  {ELECTRICITY_REGIONS.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      {ELECTRICITY_REGION_LABELS[option]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          />
+          {errors.electricityRegion ? (
+            <FieldError id="electricity-error" message={errors.electricityRegion.message} />
+          ) : (
+            <p id="electricity-hint" className="text-sm text-muted-foreground">
+              {region === 'other'
+                ? "There is no built-in factor for other countries. You can add your grid's factor on the Emission sources page."
+                : "Your electricity entries use this grid's factor."}
+            </p>
+          )}
+        </div>
+
+        {showTemplate ? (
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">
               Emission sources to track{' '}
