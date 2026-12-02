@@ -107,6 +107,19 @@ export async function readAiSettings(
 
 export type AiSettingsView = Awaited<ReturnType<typeof readAiSettings>>
 
+/** Who gets the data when someone uses AI now; null: it's off, or can't be used on this server */
+export async function activeProvider(db: Database, ai: AiConfig, companyId: string) {
+  const [row] = await db
+    .select({ mode: aiSettings.mode, model: aiSettings.ownModel, provider: aiKeys.provider })
+    .from(aiSettings)
+    .leftJoin(aiKeys, eq(aiKeys.organizationId, aiSettings.organizationId))
+    .where(eq(aiSettings.organizationId, companyId))
+  if (row?.mode === 'hub') return ai.hub?.model.provider ?? null
+  if (row?.mode !== 'own' || !ai.vault) return null
+  const model = findModel(row.provider ?? '', row.model ?? '')
+  return model && isOffered(ai, model) ? model.provider : null
+}
+
 type Event = { action: string; details: Record<string, unknown> }
 
 async function saveSettings(

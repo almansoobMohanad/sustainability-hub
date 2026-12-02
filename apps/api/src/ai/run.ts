@@ -67,6 +67,11 @@ const REFUSALS: Record<AiRefusal, AiFailure> = {
     message: "This AI model isn't available. An Admin can choose another one in Company settings.",
   },
   too_long: { status: 400, code: 'ai_too_long', message: 'This is too much text for one AI request.' },
+  already_running: {
+    status: 409,
+    code: 'ai_already_running',
+    message: 'This is already being drafted. Wait a moment, then reload the page.',
+  },
   too_many_running: {
     status: 429,
     code: 'ai_busy',
@@ -116,6 +121,12 @@ function failureFor(code: AiErrorCode, kind: ConnectionKind, model: AiModel): Ai
       return { status: 502, code: 'ai_cut_off', message: "The AI's answer was too long, so it wasn't kept. Try again." }
     case 'bad_answer':
       return { status: 502, code: 'ai_bad_answer', message: "The AI's answer couldn't be used, so it wasn't kept. Try again." }
+    case 'rejected':
+      return {
+        status: 502,
+        code: 'ai_rejected',
+        message: "The AI's draft was empty or broke our rules (for example, a made-up source), so it wasn't saved. Try again.",
+      }
     case 'timeout':
       return {
         status: 502,
@@ -174,10 +185,19 @@ export async function runAi<T>(
     maxOutputTokens,
     timeoutMs = DEFAULT_TIMEOUT_MS,
     candidate,
+    exclusive,
+    accept,
   }: {
     companyId: string
     userId: string
     feature: string
+    /** Only one request of this company for this feature at a time */
+    exclusive?: boolean
+    /**
+     * Our checks of what the answer says. Refused answers fail like any other
+     * (so when our AI writes one, the company doesn't pay for it).
+     */
+    accept?: (data: T) => boolean
     system: string
     input: string
     /** The answer's name (letters and _) and shape */
@@ -189,7 +209,7 @@ export async function runAi<T>(
   },
 ): Promise<AiResult<T>> {
   const request: AiRequest = { system, input, schema: answerSchema(name, schema), maxOutputTokens }
-  const begun = await beginUsage(db, ai, { companyId, userId, feature, request, candidate })
+  const begun = await beginUsage(db, ai, { companyId, userId, feature, exclusive, request, candidate })
   if (!begun.ok) return { ok: false, failure: REFUSALS[begun.reason] }
 
   let answer: AiAnswer
@@ -199,6 +219,7 @@ export async function runAi<T>(
     const checked = schema.safeParse(answer.json)
     if (!checked.success) throw new AiError('bad_answer', answer.usage)
     data = checked.data
+    if (accept && !accept(data)) throw new AiError('rejected', answer.usage)
   } catch (caught) {
     // Anything unexpected may have happened after the provider got the request
     const error = caught instanceof AiError ? caught : new AiError('unavailable', 'unknown')

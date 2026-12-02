@@ -14,3 +14,5 @@ export * from './emissions'
 export * from './reports'
 // AI drafting: connections, companies' own keys (encrypted), allowances and usage
 export * from './ai'
+// The written emissions summary (dashboard) and its history
+export * from './summaries'

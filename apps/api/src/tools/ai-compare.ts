@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
+import { setTimeout as wait } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { AI_PROVIDER_NAMES } from '@hub/shared/ai'
 import { callAi } from '../ai/call'
@@ -71,11 +72,31 @@ function keyFor(model: AiModel) {
   return key || (model.provider === 'deepinfra' ? env.AI_HUB_API_KEY : undefined)
 }
 
-function requestFor({ task, facts, language }: CompareCase): AiRequest {
+function requestFor({ task, facts, language, revision }: CompareCase): AiRequest {
   return {
-    ...draftPrompt({ task, facts, language }),
+    ...draftPrompt({ task, facts, language, revision }),
     schema: answerSchema('report_draft', DraftAnswer),
     maxOutputTokens: MAX_OUTPUT_TOKENS,
+  }
+}
+
+/*
+  Free plans allow only a few requests a minute, and this sends many in a row.
+  A refused request that cost nothing (a rate limit) is waited out and sent
+  again: up to 4 times, waiting longer each time (Google's free plan counts
+  per minute). Anything that may have cost something is never sent again.
+*/
+const RATE_LIMIT_WAITS = [20, 40, 60, 60]
+async function rateLimited<T>(send: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await send()
+    } catch (error) {
+      const free = error instanceof AiError && error.code === 'rate_limited' && error.spent === 'nothing'
+      if (!free || attempt >= RATE_LIMIT_WAITS.length) throw error
+      console.log(`  ${''.padEnd(22)} rate limited: waiting ${RATE_LIMIT_WAITS[attempt]} s, then trying again`)
+      await wait(RATE_LIMIT_WAITS[attempt] * 1000)
+    }
   }
 }
 
@@ -141,13 +162,13 @@ run: for (const model of models) {
       const started = performance.now()
       try {
         const connection = { provider: model.provider, model: model.id, apiKey: keyFor(model)! }
-        const answer = await callWithRetries(callAi, connection, request, AbortSignal.timeout(TIMEOUT_MS))
+        const answer = await rateLimited(() => callWithRetries(callAi, connection, request, AbortSignal.timeout(TIMEOUT_MS)))
         outcome.cost = costOf(model, answer.usage)
         const draft = DraftAnswer.safeParse(answer.json)
         if (!draft.success) {
           outcome.problems.push("the answer doesn't have the right shape")
         } else {
-          for (const issue of checkDraft(draft.data, testCase.facts)) {
+          for (const issue of checkDraft(draft.data, testCase.facts, { language: testCase.language })) {
             const line = issue.code.replaceAll('_', ' ') + (issue.detail ? `: ${issue.detail}` : '')
             if (isBlocking(issue)) outcome.problems.push(line)
             else outcome.notes.push(line)
@@ -198,6 +219,10 @@ const lines = [
 for (const testCase of COMPARE_CASES) {
   lines.push('', `## ${testCase.id} (${testCase.language === 'ms' ? 'Malay' : 'English'})`, '', testCase.about, '')
   lines.push(`**Task:** ${testCase.task}`, '', '**Facts:**', '')
+  if (testCase.revision) {
+    const before = testCase.revision.text.map((paragraph) => paragraph.text).join('\n\n')
+    lines.push(codeBlock(`Text before:\n${before}\n\nChange request:\n${testCase.revision.request}`), '')
+  }
   lines.push(codeBlock(testCase.facts.map((fact) => `${fact.id} (${fact.kind}) ${fact.label}: ${fact.value}`).join('\n')))
   for (const { model, outcomes } of results.filter((result) => result.testCase === testCase)) {
     outcomes.forEach((outcome, round) => {

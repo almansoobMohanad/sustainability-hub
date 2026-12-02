@@ -28,6 +28,7 @@ import { entriesQueryOptions, summaryQueryOptions } from '@/features/emissions/q
 import { StatusBadge } from '@/features/emissions/status-badge'
 import { SCOPES, SCOPE_INFO, type Scope, type YearSummary } from '@/features/emissions/types'
 import { unitLabel } from '@/features/factors/format'
+import { SummaryCard } from '@/features/summaries/summary-card'
 import { errorMessage } from '@/lib/api'
 import { formatNumber, formatPeriod, formatTonnes, monthName } from '@/lib/format'
 import { MonthlyScopeChart } from './monthly-scope-chart'
@@ -97,6 +98,8 @@ export function DashboardPage() {
         ) : (
           <>
             <TotalsCard summary={summary} />
+            {/* Another year starts fresh: no open dialog, form or ticks from this one */}
+            <SummaryCard key={year} companyId={company.id} year={year} role={me.role} />
             <MonthlyCard summary={summary} />
             <div className="grid gap-6 xl:grid-cols-[2fr_1fr]">
               <RecentEntriesCard companyId={company.id} year={year} />

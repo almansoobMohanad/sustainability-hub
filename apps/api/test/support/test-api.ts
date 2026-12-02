@@ -1,5 +1,5 @@
 import { randomBytes, randomInt } from 'node:crypto'
-import { afterAll, expect, inject } from 'vitest'
+import { afterAll, beforeAll, expect, inject } from 'vitest'
 import { createDb, sql } from '@hub/db'
 import type { AiConfig } from '../../src/ai/config'
 import { createApp } from '../../src/app'
@@ -67,6 +67,27 @@ export function createTestApi({ ai = NO_AI }: { ai?: AiConfig } = {}) {
 }
 
 export type TestApi = ReturnType<typeof createTestApi>
+
+/**
+ * For test files that change AI data shared by all companies (the platform's
+ * budget and off switch, the age of all usage). Test files run at the same
+ * time on one database, so without this they'd disturb each other at random:
+ * only one file that calls this runs at a time, the others wait.
+ */
+export function useAiTablesAlone() {
+  const { pool } = createDb(inject('databaseUrl'), { maxConnections: 1 })
+  let release: () => void = () => {}
+  beforeAll(async () => {
+    // Postgres holds the lock for this connection until it's closed, so keep it checked out
+    const client = await pool.connect()
+    release = () => client.release(true)
+    await client.query("select pg_advisory_lock(hashtext('tests: ai tables'))")
+  })
+  afterAll(async () => {
+    release()
+    await pool.end()
+  })
+}
 
 /** Somebody using the API: a browser with its own cookies and IP address. */
 export class Person {

@@ -20,6 +20,7 @@ import { esgReadyRoutes } from './routes/esg-ready'
 import { factorLibraryRoutes } from './routes/factor-library'
 import { healthRoutes } from './routes/health'
 import { meRoutes } from './routes/me'
+import { summaryRoutes } from './routes/summaries'
 
 /*
   Builds the Hono app. Kept separate from index.ts (which starts the server)
@@ -91,6 +92,7 @@ export function createApp({
   app.route('/', sedgRoutes({ db, auth }))
   app.route('/', esgReadyRoutes({ db, auth }))
   app.route('/', aiRoutes({ db, auth, ai }))
+  app.route('/', summaryRoutes({ db, auth, ai }))
 
   // Authentication: everything under /api/auth is handled by Better Auth.
   // Auth requests are small; refuse big bodies before they're read.

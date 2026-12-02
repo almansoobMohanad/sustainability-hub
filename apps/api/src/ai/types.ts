@@ -36,6 +36,7 @@ export const AI_ERROR_CODES = [
   'refused', // the AI declined to answer
   'cut_off', // the answer was longer than allowed
   'bad_answer', // not the JSON we asked for
+  'rejected', // the right JSON, but our checks don't allow what it says
   'timeout',
   'overloaded', // the provider has too much to do right now; nothing is wrong with the key
   'unavailable', // network problem, or the provider is down

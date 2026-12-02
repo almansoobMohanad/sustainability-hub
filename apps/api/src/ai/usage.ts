@@ -98,6 +98,7 @@ export type AiRefusal =
   | 'key_unreadable'
   | 'model_not_offered'
   | 'too_long'
+  | 'already_running'
   | 'too_many_running'
   | 'too_many_requests'
   | 'too_many_key_tests'
@@ -111,6 +112,8 @@ type BeginInput = {
   userId: string
   /** What it's for; stored with the usage */
   feature: string
+  /** Only one request of this company for this feature at a time */
+  exclusive?: boolean
   request: AiRequest
   /**
    * Checking a key that isn't saved yet: use this one instead of the company's
@@ -169,7 +172,7 @@ async function chooseConnection(
 export async function beginUsage(
   db: Database,
   ai: AiConfig,
-  { companyId, userId, feature, request, candidate }: BeginInput,
+  { companyId, userId, feature, exclusive = false, request, candidate }: BeginInput,
 ): Promise<Begun | { ok: false; reason: AiRefusal }> {
   const refuse = (reason: AiRefusal) => ({ ok: false as const, reason })
   if (inputBytes(request) > MAX_INPUT_BYTES) return refuse('too_long')
@@ -203,10 +206,13 @@ export async function beginUsage(
     const [recent] = await tx
       .select({
         running: sql<number>`(count(*) filter (where ${aiUsage.status} = 'reserved' and not (${isStale})))::int`,
+        sameFeature: sql<number>`(count(*) filter (where ${aiUsage.feature} = ${feature}
+          and ${aiUsage.status} = 'reserved' and not (${isStale})))::int`,
         total: sql<number>`count(*)::int`,
       })
       .from(aiUsage)
       .where(and(eq(aiUsage.organizationId, companyId), sql`${aiUsage.createdAt} > now() - interval '1 hour'`))
+    if (exclusive && recent.sameFeature > 0) return refuse('already_running')
     if (recent.running >= MAX_RUNNING) return refuse('too_many_running')
     if (recent.total >= MAX_PER_HOUR) return refuse('too_many_requests')
 
