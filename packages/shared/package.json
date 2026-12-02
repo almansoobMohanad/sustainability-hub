@@ -11,7 +11,8 @@
     "./imports": "./src/imports.ts",
     "./permissions": "./src/permissions.ts",
     "./sedg": "./src/sedg.ts",
-    "./sectors": "./src/sectors.ts"
+    "./sectors": "./src/sectors.ts",
+    "./summaries": "./src/summaries.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
