@@ -9,7 +9,15 @@ import { costOf, findModel } from '../src/ai/models'
 import { runAi } from '../src/ai/run'
 import { AiError, type AiErrorCode, type CallAi } from '../src/ai/types'
 import { MAX_KEY_TESTS_PER_HOUR, MAX_PER_HOUR, MAX_RUNNING } from '../src/ai/usage'
-import { addMember, createCompany, createTestApi, signUp, type Person, type TestCompany } from './support/test-api'
+import {
+  addMember,
+  createCompany,
+  createTestApi,
+  signUp,
+  useAiTablesAlone,
+  type Person,
+  type TestCompany,
+} from './support/test-api'
 
 /*
   AI settings, companies' own keys and the spending limits, with a fake
@@ -26,6 +34,7 @@ const ai: AiConfig = {
   vault: createKeyVault(randomBytes(32)),
   allowUntested: true,
 }
+useAiTablesAlone()
 const api = createTestApi({ ai })
 /** The same database on a server without any AI, and on one without untested models */
 const apiWithoutAi = createTestApi()
@@ -39,7 +48,7 @@ beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   provider.mockReset()
   provider.mockImplementation(async () => ({ json: { ok: true }, usage: USAGE }))
-  // Every test starts with an unused month and the default limits (only this file uses these tables)
+  // Every test starts with an unused month and the default limits (see useAiTablesAlone)
   await api.db.execute(sql`update ai_usage set created_at = created_at - interval '2 months'`)
   await api.db.delete(aiPlatform).where(eq(aiPlatform.id, true))
 })

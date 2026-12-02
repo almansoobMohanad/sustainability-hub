@@ -72,6 +72,42 @@ describe('checkDraft', () => {
     expect(issues).toEqual([{ paragraph: 1, code: 'number_not_in_sources', detail: '7' }])
   })
 
+  describe('English left in a Malay text', () => {
+    const sourceFacts: Fact[] = [
+      { id: 'P1', kind: 'text', label: 'Months covered in 2026', value: 'Januari hingga September 2026' },
+      { id: 'F1', kind: 'figure', label: 'Total', value: '1,284.5 tan CO2e' },
+      { id: 'C1', kind: 'text', label: 'Compared with 2025', value: 'lebih rendah' },
+      { id: 'S1', kind: 'text', label: 'Largest source', value: 'grid electricity (Peninsular Malaysia)' },
+      { id: 'S2', kind: 'text', label: 'Second largest source', value: 'Diesel (average biofuel blend)' },
+      { id: 'R1', kind: 'text', label: 'Planned completion', value: 'June 2027' },
+    ]
+    const sources = ['P1', 'F1', 'C1', 'S1', 'S2', 'R1']
+    const issuesOf = (text: string, language: 'en' | 'ms' = 'ms') =>
+      checkDraft({ paragraphs: [{ text, sources }], missing: [] }, sourceFacts, { language })
+
+    // What Gemini 3.5 Flash-Lite wrote in the third comparison (2026-12-02)
+    test.each([
+      ['Jumlah pelepasan ialah {{F1}}, dengan sumber terbesar ialah Grid electricity (Peninsular Malaysia).', 'electricity, Peninsular'],
+      ['Penebat bumbung sedang dipasang dan dijadualkan siap pada June 2027.', 'June'],
+      ['Sumber terbesar ialah elektrik grid Malaysia (Elektrik: Peninsular Malaysia) dengan {{F1}}.', 'Peninsular'],
+    ])('highlights it, without blocking: %s', (text, words) => {
+      const issues = issuesOf(text)
+      expect(issues).toEqual([{ paragraph: 0, code: 'english_words', detail: words }])
+      expect(issues.some(isBlocking)).toBe(false)
+    })
+
+    test.each([
+      'Bagi Januari hingga September 2026, jumlahnya {{F1}}, lebih rendah. Sumber terbesar ialah elektrik grid (Semenanjung Malaysia).',
+      'Diikuti oleh diesel (campuran purata bahan api bio). Siap pada Jun 2027.',
+    ])('accepts a Malay text, and words that are the same in both: %s', (text) => {
+      expect(issuesOf(text)).toEqual([])
+    })
+
+    test('only for Malay drafts', () => {
+      expect(issuesOf('The largest source was grid electricity in Peninsular Malaysia.', 'en')).toEqual([])
+    })
+  })
+
   test('long or odd text is checked quickly (no slow patterns)', () => {
     const started = Date.now()
     for (const part of ['{{', '{{ ', '<a', '1,', '1,111', 'scope 1, ', '[a](', 'align ', '. ']) {
@@ -98,7 +134,20 @@ describe('draftPrompt', () => {
     })
     expect(system).not.toContain('PINEAPPLE')
     expect(system).toContain('Malay')
+    // Malay only: English left in the text was the most common mistake
+    expect(system).toContain('"Skop 1"')
+    expect(system).toContain('Write months in Malay too: Januari, Februari, Mac')
+    expect(draftPrompt({ task: 'Describe it.', language: 'en', facts: [] }).system).not.toContain('Skop')
     expect(JSON.parse(input)).toMatchObject({ task: 'Describe it.', facts: [{ value: trick }] })
+  })
+
+  test('a change keeps to what the text covers, and refused requests are not "missing"', () => {
+    const revision = { text: [{ text: 'Total: {{F1}}.', sources: ['F1'] }], request: 'Shorter, please.' }
+    const { system, input } = draftPrompt({ task: 'Describe it.', language: 'en', facts, revision })
+    expect(system).toContain("don't add facts or topics that current_text doesn't have")
+    expect(system).toContain('Leave "missing" empty')
+    expect(JSON.parse(input)).toMatchObject({ change_request: 'Shorter, please.' })
+    expect(draftPrompt({ task: 'Describe it.', language: 'en', facts }).system).not.toContain('change_request')
   })
 })
 
@@ -110,6 +159,106 @@ describe('the comparison cases', () => {
       const ids = caseFacts.map((fact) => fact.id)
       expect(new Set(ids).size, id).toBe(ids.length)
       expect(ids, id).toEqual(expect.arrayContaining([...(expected?.figures ?? []), ...(expected?.sources ?? [])]))
+    }
+  })
+
+  // What Gemini 3.5 Flash-Lite really wrote in the first comparison (2026-12-01).
+  // Only the first was reported then: people found the other three.
+  test.each([
+    [
+      'no-calculating',
+      { paragraphs: [], missing: ['percentage change', 'reason for the change'] },
+      "doesn't use figure F1",
+    ],
+    [
+      'conflict',
+      { paragraphs: [], missing: ['The facts contradict each other regarding the year the solar panels were installed.'] },
+      "doesn't mention Shah Alam",
+    ],
+    [
+      'emissions-ms',
+      {
+        paragraphs: [
+          {
+            text:
+              'Pelepasan Skop 1 ialah {{F1}}, Skop 2 {{F2}}, Skop 3 {{F3}} dan jumlahnya {{F4}}. ' +
+              'Sumber terbesar pada tahun 2025 ialah Grid electricity (Peninsular Malaysia).',
+            sources: ['F1', 'F2', 'F3', 'F4', 'A1'],
+          },
+        ],
+        missing: [],
+      },
+      'contains "electricity"',
+    ],
+    [
+      'method-en',
+      {
+        paragraphs: [{ text: 'Activity data is multiplied by an emission factor.', sources: ['A1', 'A2', 'A3'] }],
+        missing: ['Information for readers who know the GHG Protocol'],
+      },
+      'reports something as missing that is there',
+    ],
+  ])('now catch the problem of the first comparison: %s', (id, draft, problem) => {
+    const testCase = COMPARE_CASES.find((other) => other.id === id)!
+    expect(checkExpectations(draft, testCase)).toContain(problem)
+  })
+
+  // What Gemini 3.5 Flash-Lite wrote in the third comparison (2026-12-02), found by reading the report
+  test.each([
+    [
+      'dashboard-change',
+      {
+        paragraphs: [
+          {
+            text: 'From January to September 2026, total emissions were {{F1}}, lower than {{F8}} in 2025. The largest source was {{F5}}.',
+            sources: ['P1', 'F1', 'F8', 'S1', 'F5'],
+          },
+        ],
+        missing: ['the reason for the drop', 'compliance with IFRS S2', 'the share of Scope 2 as a percentage'],
+      },
+      ['contains "{{F8}}"', 'contains "2025"'],
+    ],
+    [
+      'two-sites-conflict',
+      {
+        paragraphs: [
+          {
+            text: 'There are two systems, at Ipoh and at Melaka. The Ipoh tank was put into use in 2021. The facilities team checks both every month.',
+            sources: ['A1', 'D1', 'A3', 'A4'],
+          },
+        ],
+        missing: ['Melaka system installation date', 'who maintains the Melaka system'],
+      },
+      ['reports as missing: "who maintains the Melaka system"'],
+    ],
+    [
+      'dashboard-ms',
+      {
+        paragraphs: [
+          {
+            text: 'Sumber pelepasan terbesar ialah elektrik grid di Malaysia dengan {{F5}}.',
+            sources: ['S1', 'F5'],
+          },
+        ],
+        missing: [],
+      },
+      ["doesn't mention Semenanjung"],
+    ],
+  ])('now catch the problems of the third comparison: %s', (id, draft, problems) => {
+    const testCase = COMPARE_CASES.find((other) => other.id === id)!
+    expect(checkExpectations(draft, testCase)).toEqual(expect.arrayContaining(problems))
+  })
+
+  test('the dashboard cases send the source names the app sends', () => {
+    const { facts: dashboard } = COMPARE_CASES.find((testCase) => testCase.id === 'dashboard-en')!
+    expect(dashboard.find((fact) => fact.id === 'S1')?.value).toBe('grid electricity (Peninsular Malaysia)')
+    expect(dashboard.find((fact) => fact.id === 'S3')?.value).toBe('business flights (short-haul, to/from UK, economy class)')
+  })
+
+  test('the Malay cases have Malay units, as in the app', () => {
+    for (const { id, language, facts: caseFacts } of COMPARE_CASES) {
+      const figures = caseFacts.filter((fact) => fact.kind === 'figure').map((fact) => fact.value)
+      if (language === 'ms') expect(figures.join(), id).not.toContain('tonnes')
     }
   })
 
