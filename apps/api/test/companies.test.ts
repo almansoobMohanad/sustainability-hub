@@ -71,7 +71,7 @@ describe('company settings', () => {
     for (const person of [company.admin, manager, member]) {
       const settings = await person.get('/v1/company/settings')
       expect(settings.status).toBe(200)
-      expect(settings.body).toEqual({ electricityRegion: null, sector: 'manufacturing', requireVerification: true, baselineYear: null })
+      expect(settings.body).toEqual({ electricityRegion: null, sector: 'manufacturing', requireVerification: true, baselineYear: null, financialYearEndMonth: null })
     }
   })
 
@@ -79,8 +79,20 @@ describe('company settings', () => {
     expect((await manager.patch('/v1/company/settings', { sector: 'retail' })).status).toBe(403)
     expect((await member.patch('/v1/company/settings', { requireVerification: false })).status).toBe(403)
     const changed = await company.admin.patch('/v1/company/settings', { sector: 'office' })
-    expect(changed.body).toEqual({ electricityRegion: null, sector: 'office', requireVerification: true, baselineYear: null })
+    expect(changed.body).toEqual({ electricityRegion: null, sector: 'office', requireVerification: true, baselineYear: null, financialYearEndMonth: null })
     await company.admin.patch('/v1/company/settings', { sector: 'manufacturing' })
+  })
+
+  test('the financial year end: Admins only, a month from 1 to 12', async () => {
+    expect((await manager.patch('/v1/company/settings', { financialYearEndMonth: 6 })).status).toBe(403)
+    // Once set it can change, but not go back to "not set" (reports are built on it)
+    for (const month of [0, 13, 6.5, null]) {
+      expect((await company.admin.patch('/v1/company/settings', { financialYearEndMonth: month })).status).toBe(400)
+    }
+    const changed = await company.admin.patch('/v1/company/settings', { financialYearEndMonth: 6 })
+    expect(changed.status).toBe(200)
+    expect(changed.body.financialYearEndMonth).toBe(6)
+    expect((await member.get('/v1/company/settings')).body.financialYearEndMonth).toBe(6)
   })
 
   test('validation errors use the API error shape', async () => {
