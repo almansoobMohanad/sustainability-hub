@@ -17,6 +17,7 @@ import { companyRoutes } from './routes/company'
 import { emissionRoutes } from './routes/emissions'
 import { sedgRoutes } from './routes/sedg'
 import { esgReadyRoutes } from './routes/esg-ready'
+import { ifrsRoutes } from './routes/ifrs'
 import { factorLibraryRoutes } from './routes/factor-library'
 import { healthRoutes } from './routes/health'
 import { meRoutes } from './routes/me'
@@ -91,6 +92,7 @@ export function createApp({
   app.route('/', emissionRoutes({ db, auth }))
   app.route('/', sedgRoutes({ db, auth }))
   app.route('/', esgReadyRoutes({ db, auth }))
+  app.route('/', ifrsRoutes({ db, auth }))
   app.route('/', aiRoutes({ db, auth, ai }))
   app.route('/', summaryRoutes({ db, auth, ai }))
 
