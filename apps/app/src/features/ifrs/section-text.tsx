@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, Check, LoaderCircle } from 'lucide-react'
 import { Button } from '@hub/ui/components/button'
@@ -14,7 +14,9 @@ import { TextConflict, saveSectionText, updateCachedReport, type IfrsSectionRow 
   this section's text meanwhile, nothing is overwritten: the person sees the
   other text and chooses "Use their text" or "Keep mine".
 
-  The parent gets `flushRef` to send what's waiting first (before approving).
+  The parent gets `flushRef` to send what's waiting first (before approving
+  or using an AI draft), and keys this by the AI draft, so a text the AI put
+  in starts the editor afresh (own saves don't remount it).
 */
 
 const DELAY_MS = 1500
@@ -39,11 +41,14 @@ export function SectionText({
   year,
   row,
   flushRef,
+  actions,
 }: {
   companyId: string
   year: number
   row: IfrsSectionRow
   flushRef: RefObject<(() => Promise<void>) | null>
+  /** Buttons next to the label ("Draft with AI") */
+  actions?: ReactNode
 }) {
   const id = useId()
   const queryClient = useQueryClient()
@@ -170,7 +175,10 @@ export function SectionText({
         <label htmlFor={`${id}-text`} className="text-sm font-semibold">
           Section text
         </label>
-        <TextStatus status={status} onRetry={() => void flush()} />
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <TextStatus status={status} onRetry={() => void flush()} />
+          {actions}
+        </div>
       </div>
       <Textarea
         id={`${id}-text`}

@@ -1,7 +1,7 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ChevronLeft, ChevronRight, CircleCheck, RotateCcw, UserRound } from 'lucide-react'
+import { ChevronLeft, ChevronRight, CircleCheck, RotateCcw, Sparkles, UserRound, WandSparkles } from 'lucide-react'
 import { Button } from '@hub/ui/components/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@hub/ui/components/select'
 import { toast } from '@hub/ui/components/sonner'
@@ -9,6 +9,7 @@ import {
   answerKey,
   approvalProblem,
   askedQuestions,
+  hasAnswers,
   type IfrsAnswer,
   type IfrsAnswers,
   type IfrsSection,
@@ -17,8 +18,10 @@ import {
 import { InfoTip } from '@/components/info-tip'
 import { editedWhen } from '@/features/reports/time'
 import { ApiRequestError, errorMessage } from '@/lib/api'
+import { AiDraftDialog } from './ai-draft-dialog'
 import { IfrsQuestion } from './ifrs-question'
 import { reportKey, sectionRow, useApproveSection, useAssignSection, type IfrsReport } from './queries'
+import { DraftedNote, EmissionFigures, WaitingDraft } from './section-ai'
 import { SectionStatusPill } from './section-status-pill'
 import { SectionText } from './section-text'
 
@@ -30,6 +33,10 @@ import { SectionText } from './section-text'
   Approving sends everything still waiting (answers and text), then approves
   the section's version as saved: the API refuses it if someone else changed
   the section in between, so nobody approves what they haven't seen.
+
+  With AI on: "Draft with AI" once a question is answered (the greenhouse gas
+  section also from verified entries alone), "Change with AI" once there is
+  text. A waiting draft must be used or dropped before approving.
 */
 
 const NOBODY = 'nobody'
@@ -70,7 +77,29 @@ export function SectionPanel({
   const textFlush = useRef<(() => Promise<void>) | null>(null)
   const assign = useAssignSection(companyId, report.year)
   const approve = useApproveSection(companyId, report.year)
-  const problem = approvalProblem(section, { setup: report, answers }, row)
+  const waiting = row.aiDraft?.waiting ? row.aiDraft : null
+  const problem = waiting
+    ? 'Use the new AI draft or keep your text first.'
+    : approvalProblem(section, { setup: report, answers }, row)
+  const [aiDialog, setAiDialog] = useState<'draft' | 'change' | null>(null)
+  const emissions = section.id === 'emissions'
+  const canDraft = hasAnswers(section, { setup: report, answers }) || (emissions && report.figures.verified > 0)
+  const hasText = row.text.trim() !== ''
+
+  async function flushAll() {
+    await flushAnswers()
+    await textFlush.current?.()
+  }
+
+  async function openAi(kind: 'draft' | 'change') {
+    try {
+      // The preview shows what would be sent: the answers as saved
+      await flushAll()
+      setAiDialog(kind)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : errorMessage(error))
+    }
+  }
 
   async function setOwner(userId: string | null) {
     try {
@@ -167,7 +196,56 @@ export function SectionPanel({
         ))}
       </div>
 
-      <SectionText key={section.id} companyId={companyId} year={report.year} row={row} flushRef={textFlush} />
+      {emissions ? <EmissionFigures report={report} changed={row.figuresChanged} /> : null}
+
+      {waiting ? (
+        <WaitingDraft
+          key={waiting.draftedAt}
+          companyId={companyId}
+          report={report}
+          sectionId={section.id}
+          draft={waiting}
+          hasText={hasText}
+          beforeUse={async () => {
+            await textFlush.current?.()
+          }}
+        />
+      ) : row.aiDraft ? (
+        <DraftedNote companyId={companyId} year={report.year} sectionId={section.id} draft={row.aiDraft} />
+      ) : null}
+
+      <SectionText
+        // A text the AI put in (a new draft, or "Use this") starts the editor afresh; own saves don't
+        key={`${section.id}:${row.aiDraft ? `${row.aiDraft.draftedAt}:${row.aiDraft.waiting}` : ''}`}
+        companyId={companyId}
+        year={report.year}
+        row={row}
+        flushRef={textFlush}
+        actions={
+          report.aiProvider ? (
+            <AiButtons
+              canDraft={canDraft}
+              hasText={hasText}
+              waiting={Boolean(waiting)}
+              onDraft={() => void openAi('draft')}
+              onChange={() => void openAi('change')}
+            />
+          ) : null
+        }
+      />
+
+      {aiDialog && report.aiProvider ? (
+        <AiDraftDialog
+          companyId={companyId}
+          year={report.year}
+          section={section}
+          provider={report.aiProvider}
+          change={aiDialog === 'change'}
+          hasText={hasText}
+          beforeSend={flushAll}
+          onClose={() => setAiDialog(null)}
+        />
+      ) : null}
 
       <nav aria-label="Other sections" className="flex flex-wrap justify-between gap-2 border-t pt-4">
         {previous ? (
@@ -190,6 +268,44 @@ export function SectionPanel({
         ) : null}
       </nav>
     </article>
+  )
+}
+
+function AiButtons({
+  canDraft,
+  hasText,
+  waiting,
+  onDraft,
+  onChange,
+}: {
+  canDraft: boolean
+  hasText: boolean
+  waiting: boolean
+  onDraft: () => void
+  onChange: () => void
+}) {
+  // A waiting draft is shown above with its own buttons
+  if (waiting) return null
+  return (
+    <>
+      {canDraft ? (
+        <Button variant="outline" size="sm" className="h-8 rounded-full" onClick={onDraft}>
+          <Sparkles aria-hidden />
+          {hasText ? 'New AI draft' : 'Draft with AI'}
+        </Button>
+      ) : (
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Sparkles className="size-3.5" aria-hidden />
+          Answer a question to draft with AI
+        </span>
+      )}
+      {hasText ? (
+        <Button variant="outline" size="sm" className="h-8 rounded-full" onClick={onChange}>
+          <WandSparkles aria-hidden />
+          Change with AI
+        </Button>
+      ) : null}
+    </>
   )
 }
 
@@ -227,7 +343,9 @@ function Approval({
         <span className="flex items-start gap-2">
           <RotateCcw className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
           <span>
-            Changed since {by} approved it {editedWhen(row.approvedAt!)}. Check the answers and the text, then approve it again.
+            {row.figuresChanged.length > 0
+              ? `The figures changed since ${by} approved it ${editedWhen(row.approvedAt!)}. Check the text against them, then approve it again.`
+              : `Changed since ${by} approved it ${editedWhen(row.approvedAt!)}. Check the answers and the text, then approve it again.`}
             {problem ? <span className="block text-xs">{problem}</span> : null}
           </span>
         </span>

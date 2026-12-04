@@ -1,7 +1,18 @@
 import { queryOptions, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import type { IfrsAnswer, IfrsAnswers, IfrsReliefUse, IfrsReportType, IfrsSetup, NsrfGroup } from '@hub/shared/ifrs'
+import type { AiProviderId } from '@hub/shared/ai'
+import {
+  hasAnswers,
+  type IfrsAnswer,
+  type IfrsAnswers,
+  type IfrsReliefUse,
+  type IfrsReportType,
+  type IfrsSection,
+  type IfrsSetup,
+  type NsrfGroup,
+} from '@hub/shared/ifrs'
 import { ApiRequestError, api } from '@/lib/api'
 import { reportHistoryQueryOptions, type Person } from '../reports/queries'
+import type { Fact, Highlight, Paragraph } from '../summaries/queries'
 import type { ReportChanges } from '../reports/use-autosave'
 
 /*
@@ -23,6 +34,23 @@ export type IfrsListItem = {
 
 export type IfrsList = { financialYearEndMonth: number | null; items: IfrsListItem[] }
 
+export type IfrsAiDraft = {
+  /** Figures as placeholders ({{F1}}), filled in from facts */
+  paragraphs: Paragraph[]
+  facts: Fact[]
+  /** What the AI said the answers don't give */
+  missing: string[]
+  /** "Change with AI" */
+  revision: boolean
+  model: string
+  draftedAt: string
+  draftedBy: Person
+  /** Waiting for "Use this" or "Keep mine"; false: the text came from it */
+  waiting: boolean
+  /** Points to check before using it (only while waiting) */
+  highlights: Highlight[]
+}
+
 export type IfrsSectionRow = {
   id: string
   text: string
@@ -32,6 +60,9 @@ export type IfrsSectionRow = {
   approvedAt: string | null
   approvedBy: Person
   needsCheck: boolean
+  /** Greenhouse gas section: figures that changed since its text was drafted or approved */
+  figuresChanged: string[]
+  aiDraft: IfrsAiDraft | null
   updatedAt: string
   updatedBy: Person
 }
@@ -44,6 +75,10 @@ export type IfrsReport = IfrsSetup & {
   answers: IfrsAnswers
   sections: IfrsSectionRow[]
   people: { id: string; name: string }[]
+  /** The financial year's emissions from verified entries (Scope 2 location-based) */
+  figures: { facts: Fact[]; verified: number; pending: number }
+  /** Who gets the data when someone drafts with AI; null: AI is off */
+  aiProvider: AiProviderId | null
   updatedAt: string
   updatedBy: Person
 }
@@ -80,6 +115,8 @@ export function sectionRow(report: IfrsReport, id: string): IfrsSectionRow {
       approvedAt: null,
       approvedBy: null,
       needsCheck: false,
+      figuresChanged: [],
+      aiDraft: null,
       updatedAt: report.updatedAt,
       updatedBy: null,
     }
@@ -214,6 +251,54 @@ export function useApproveSection(companyId: string, year: number) {
         sections: [{ id: sectionId, approvedAt, approvedBy: updatedBy, needsCheck: false, version }],
       }),
   })
+}
+
+/* ---------- AI drafts ---------- */
+
+export const sectionPreviewQueryOptions = (companyId: string, year: number, sectionId: string) =>
+  queryOptions({
+    queryKey: [...reportKey(companyId, year), 'preview', sectionId],
+    queryFn: () => api<{ facts: Fact[] }>(`${path(year)}/sections/${sectionId}/draft/preview`),
+    // Always what would be sent now
+    staleTime: 0,
+    gcTime: 0,
+  })
+
+export type AiAction =
+  | { type: 'draft'; sectionId: string; request?: string }
+  | { type: 'use'; sectionId: string; textVersion: number; confirmed: string[] }
+  | { type: 'decline'; sectionId: string }
+
+/** The AI endpoints answer with the whole report, which replaces the cached one */
+export function useAiDraft(companyId: string, year: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (action: AiAction) => runAiAction(year, action),
+    onSuccess: (report) => setReport(queryClient, companyId, report),
+  })
+}
+
+export function runAiAction(year: number, action: AiAction) {
+  const url = `${path(year)}/sections/${action.sectionId}/draft`
+  if (action.type === 'draft') return api<IfrsReport>(url, { method: 'POST', json: action.request ? { request: action.request } : {} })
+  if (action.type === 'use') {
+    return api<IfrsReport>(`${url}/use`, { method: 'POST', json: { textVersion: action.textVersion, confirmed: action.confirmed } })
+  }
+  return api<IfrsReport>(`${url}/decline`, { method: 'POST' })
+}
+
+/** The sections "Draft empty sections" would write now: no text, no waiting draft, something to write from */
+export function sectionsToDraft(report: IfrsReport, sections: IfrsSection[], answers: IfrsAnswers) {
+  return sections.filter((section) => {
+    const row = sectionRow(report, section.id)
+    if (row.text.trim() !== '' || row.aiDraft?.waiting) return false
+    return hasAnswers(section, { setup: report, answers }) || (section.id === 'emissions' && report.figures.verified > 0)
+  })
+}
+
+export function setReport(queryClient: QueryClient, companyId: string, report: IfrsReport) {
+  queryClient.setQueryData(reportKey(companyId, report.year), report)
+  void queryClient.invalidateQueries({ queryKey: [...reportKey(companyId, report.year), 'history'] })
 }
 
 export type SetupInput = { type: IfrsReportType; nsrfGroup: NsrfGroup; firstReport: boolean; reliefs: IfrsReliefUse[] }

@@ -86,6 +86,14 @@ export function historyPartLabel(part: string) {
       return `${title}: owner`
     case 'approved':
       return `${title}: approved`
+    case 'ai_text':
+      return `${title}: text drafted with AI`
+    case 'ai_draft':
+      return `${title}: new AI draft`
+    case 'ai_used':
+      return `${title}: AI draft used`
+    case 'ai_declined':
+      return `${title}: AI draft not used`
     default:
       return `${title}: answers`
   }
