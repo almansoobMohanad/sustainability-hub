@@ -2,7 +2,9 @@ import { createRoute, z } from '@hono/zod-openapi'
 import { createMiddleware } from 'hono/factory'
 import type { Database } from '@hub/db'
 import { ifrsReportEdits, ifrsReports } from '@hub/db/schema'
+import { AI_PROVIDERS } from '@hub/shared/ai'
 import {
+  IFRS_AI_LIMITS,
   IFRS_LIMITS,
   IFRS_QUESTIONS,
   IFRS_RELIEFS,
@@ -13,6 +15,8 @@ import {
   type IfrsAnswers,
 } from '@hub/shared/ifrs'
 import { can } from '@hub/shared/permissions'
+import type { AiConfig } from '../ai/config'
+import { activeProvider } from '../ai/settings'
 import type { Auth } from '../auth/auth'
 import { requireCompany, type CompanyVariables } from '../auth/require-company'
 import { requireSession } from '../auth/require-session'
@@ -28,8 +32,9 @@ import {
   saveAnswers,
   saveText,
 } from '../reports/ifrs-store'
+import { currentFigures, declineDraft, draftSection, previewSectionFacts, useDraft, type Refused } from '../reports/ifrs-ai'
 import { listEdits } from '../reports/report-history'
-import { createRouter, errorResponse, forbidden } from './common'
+import { ErrorSchema, createRouter, errorResponse, forbidden } from './common'
 import { PersonSchema, historyRoute, invalid, yearParam } from './report-common'
 
 /*
@@ -46,7 +51,14 @@ import { PersonSchema, historyRoute, invalid, yearParam } from './report-common'
     PUT    /api/v1/reports/ifrs/{year}/sections/{id}/text         the written text (on top of the version it was based on)
     PUT    /api/v1/reports/ifrs/{year}/sections/{id}/assignee     who works on it (anyone can set anyone, or nobody)
     POST   /api/v1/reports/ifrs/{year}/sections/{id}/approve      approve what the person saw
+    POST   /api/v1/reports/ifrs/{year}/sections/{id}/draft        write it with AI, or change its text with AI
+    POST   /api/v1/reports/ifrs/{year}/sections/{id}/draft/use    replace the text with the waiting AI draft
+    POST   /api/v1/reports/ifrs/{year}/sections/{id}/draft/decline  keep the text (or hide the note about the AI draft)
+    GET    /api/v1/reports/ifrs/{year}/sections/{id}/draft/preview  exactly which facts a draft would send
     GET    /api/v1/reports/ifrs/{year}/history                    who changed what and when
+
+  The AI endpoints answer with the whole report (like GET); the drafting
+  rules are in reports/ifrs-ai.ts.
 
   The questions and the rules about them are in @hub/shared/ifrs; the
   database side is reports/ifrs-store.ts.
@@ -78,6 +90,30 @@ const SetupSchema = z.object({
   reliefs: z.array(ReliefUseSchema).max(IFRS_RELIEFS.length),
 })
 
+const FactSchema = z.object({ id: z.string(), label: z.string(), kind: z.enum(['figure', 'text']), value: z.string() })
+
+const AiDraftSchema = z
+  .object({
+    /** Figures as placeholders ({{F1}}), filled in from facts */
+    paragraphs: z.array(z.object({ text: z.string(), sources: z.array(z.string()) })),
+    /** What it was written from */
+    facts: z.array(FactSchema),
+    /** What the AI said the answers don't give */
+    missing: z.array(z.string()),
+    /** A change of the text ("Change with AI") */
+    revision: z.boolean(),
+    model: z.string(),
+    draftedAt: z.string(),
+    draftedBy: PersonSchema,
+    /** Waiting for "use" or "decline"; false: it became the text */
+    waiting: z.boolean(),
+    /** Points to fix or check before using it (only while waiting); send the keys back with /draft/use */
+    highlights: z.array(
+      z.object({ key: z.string(), paragraph: z.number().int().nullable(), code: z.string(), detail: z.string() }),
+    ),
+  })
+  .openapi('IfrsAiDraft')
+
 const SectionSchema = z
   .object({
     id: z.string(),
@@ -91,6 +127,10 @@ const SectionSchema = z
     approvedAt: z.string().nullable(),
     approvedBy: PersonSchema,
     needsCheck: z.boolean(),
+    /** Greenhouse gas section: figures that changed since its text was written or approved */
+    figuresChanged: z.array(z.string()),
+    /** The latest AI draft: waiting, or the one the text came from */
+    aiDraft: AiDraftSchema.nullable(),
     updatedAt: z.string(),
     updatedBy: PersonSchema,
   })
@@ -106,6 +146,10 @@ const ReportSchema = SetupSchema.extend({
   sections: z.array(SectionSchema),
   /** Who can own a section: the company's Admins and Managers */
   people: z.array(z.object({ id: z.string(), name: z.string() })),
+  /** The financial year's emissions from verified entries (Scope 2 location-based) */
+  figures: z.object({ facts: z.array(FactSchema), verified: z.number().int(), pending: z.number().int() }),
+  /** Who gets the data when someone drafts with AI; null: AI is off */
+  aiProvider: z.enum(AI_PROVIDERS).nullable(),
   updatedAt: z.string(),
   updatedBy: PersonSchema,
 }).openapi('IfrsReport')
@@ -302,6 +346,87 @@ const approveRoute = createRoute({
   },
 })
 
+const report = { description: 'The report, as GET returns it', content: { 'application/json': { schema: ReportSchema } } }
+const aiErrors = {
+  400: errorResponse('Invalid request, or the section is not in this report'),
+  404: errorResponse('No report for that year'),
+  409: errorResponse('AI is off, a draft is already waiting, nothing to draft yet, or a highlight not checked'),
+  429: errorResponse('Too many AI requests, or the allowance is used up'),
+  502: errorResponse("The AI couldn't answer, or its draft couldn't be used"),
+  ...common,
+}
+
+const draftRoute = createRoute({
+  method: 'post',
+  path: `${BASE}/{year}/sections/{sectionId}/draft`,
+  tags: ['Reports'],
+  summary: "Write a section with AI, or change its text with AI (Admin, Manager)",
+  description:
+    'An empty section gets a draft without highlights as its text. Otherwise the draft waits for /draft/use or /draft/decline.',
+  request: {
+    params: sectionParams,
+    body: json(
+      z
+        .object({
+          /** Change the current text like this, e.g. "make it shorter" */
+          request: z
+            .string()
+            .trim()
+            .min(1)
+            .max(IFRS_AI_LIMITS.requestLength, `Use at most ${IFRS_AI_LIMITS.requestLength} characters`)
+            .refine(isStorableText, 'The request contains characters that can’t be sent')
+            .optional(),
+        })
+        .strict(),
+    ),
+  },
+  responses: { 200: report, ...aiErrors },
+})
+
+const useRoute = createRoute({
+  method: 'post',
+  path: `${BASE}/{year}/sections/{sectionId}/draft/use`,
+  tags: ['Reports'],
+  summary: 'Replace the text with the waiting AI draft (Admin, Manager)',
+  request: {
+    params: sectionParams,
+    body: json(
+      z
+        .object({
+          /** The textVersion the person saw */
+          textVersion: z.number().int().min(0),
+          /** Keys of the highlights the person checked: all of them */
+          confirmed: z.array(z.string().max(100)).max(1_000),
+        })
+        .strict(),
+    ),
+  },
+  responses: { 200: report, ...aiErrors, 409: ok('Someone changed the text meanwhile (with `current`), or something else stops it', z.union([ChangedSchema, ErrorSchema])) },
+})
+
+const declineRoute = createRoute({
+  method: 'post',
+  path: `${BASE}/{year}/sections/{sectionId}/draft/decline`,
+  tags: ['Reports'],
+  summary: 'Keep the text: drop the waiting AI draft, or hide the note about the one the text came from (Admin, Manager)',
+  request: { params: sectionParams },
+  responses: { 200: report, ...aiErrors },
+})
+
+const previewRoute = createRoute({
+  method: 'get',
+  path: `${BASE}/{year}/sections/{sectionId}/draft/preview`,
+  tags: ['Reports'],
+  summary: 'Exactly which facts an AI draft of the section would be written from (Admin, Manager)',
+  request: { params: sectionParams },
+  responses: {
+    200: ok('The facts', z.object({ facts: z.array(FactSchema) })),
+    400: errorResponse('The section is not in this report'),
+    404: errorResponse('No report for that year'),
+    ...common,
+  },
+})
+
 const notFound = { error: { code: 'not_found', message: 'There is no report for that financial year.' } }
 const notInReport = invalid('That section isn’t part of this report.')
 const changed = (current: { text: string; textVersion: number; version: number }) => ({
@@ -309,7 +434,7 @@ const changed = (current: { text: string; textVersion: number; version: number }
   current,
 })
 
-export function ifrsRoutes({ db, auth }: { db: Database; auth: Auth }) {
+export function ifrsRoutes({ db, auth, ai }: { db: Database; auth: Auth; ai: AiConfig }) {
   const app = createRouter<{ Variables: CompanyVariables }>()
   // Members can't see reports at all
   const reportsOnly = createMiddleware<{ Variables: CompanyVariables }>(async (c, next) => {
@@ -320,6 +445,13 @@ export function ifrsRoutes({ db, auth }: { db: Database; auth: Auth }) {
   app.use(`${BASE}/*`, requireSession(auth), requireCompany(db), reportsOnly)
 
   const me = (c: { var: CompanyVariables }) => ({ id: c.var.user.id, name: c.var.user.name })
+
+  /** The report as GET returns it, with who gets the data when someone drafts */
+  async function readPage(companyId: string, year: number) {
+    const [found, aiProvider] = await Promise.all([readReport(db, companyId, year), activeProvider(db, ai, companyId)])
+    return found ? { ...found, aiProvider } : null
+  }
+  const problem = ({ refused: { status, ...error } }: Refused) => ({ status, body: { error } })
 
   app.openapi(listRoute, async (c) => c.json(await listReports(db, c.var.company.id), 200))
 
@@ -338,9 +470,9 @@ export function ifrsRoutes({ db, auth }: { db: Database; auth: Auth }) {
   })
 
   app.openapi(getRoute, async (c) => {
-    const report = await readReport(db, c.var.company.id, c.req.valid('param').year)
-    if (!report) return c.json(notFound, 404)
-    return c.json(report, 200)
+    const found = await readPage(c.var.company.id, c.req.valid('param').year)
+    if (!found) return c.json(notFound, 404)
+    return c.json(found, 200)
   })
 
   app.openapi(deleteRoute, async (c) => {
@@ -415,6 +547,8 @@ export function ifrsRoutes({ db, auth }: { db: Database; auth: Auth }) {
       sectionId,
       version: c.req.valid('json').version,
       userId: c.var.user.id,
+      // The greenhouse gas section's approval is of these figures: when they change, it's checked again
+      figures: sectionId === 'emissions' ? await currentFigures(db, c.var.company.id, year) : null,
     })
     if ('ok' in result) {
       return c.json({ updatedAt: result.updatedAt, updatedBy: me(c), approvedAt: result.approvedAt, version: result.version }, 200)
@@ -422,6 +556,52 @@ export function ifrsRoutes({ db, auth }: { db: Database; auth: Auth }) {
     if (result.error === 'not_found') return c.json(notFound, 404)
     if (result.error === 'changed') return c.json(changed(result.current), 409)
     return c.json(result.error === 'invalid' ? invalid(result.message) : notInReport, 400)
+  })
+
+  app.openapi(draftRoute, async (c) => {
+    const { year, sectionId } = c.req.valid('param')
+    if (!isSection(sectionId)) return c.json(notInReport, 400)
+    const result = await draftSection(
+      { db, ai },
+      { companyId: c.var.company.id, userId: c.var.user.id, year, sectionId, request: c.req.valid('json').request },
+    )
+    if ('refused' in result) {
+      const { status, body } = problem(result)
+      return c.json(body, status)
+    }
+    return c.json((await readPage(c.var.company.id, year))!, 200)
+  })
+
+  app.openapi(useRoute, async (c) => {
+    const { year, sectionId } = c.req.valid('param')
+    if (!isSection(sectionId)) return c.json(notInReport, 400)
+    const result = await useDraft(db, { companyId: c.var.company.id, userId: c.var.user.id, year, sectionId, ...c.req.valid('json') })
+    if ('changed' in result) return c.json(changed(result.changed), 409)
+    if ('refused' in result) {
+      const { status, body } = problem(result)
+      return c.json(body, status)
+    }
+    return c.json((await readPage(c.var.company.id, year))!, 200)
+  })
+
+  app.openapi(declineRoute, async (c) => {
+    const { year, sectionId } = c.req.valid('param')
+    if (!isSection(sectionId)) return c.json(notInReport, 400)
+    const result = await declineDraft(db, { companyId: c.var.company.id, userId: c.var.user.id, year, sectionId })
+    if ('refused' in result) {
+      const { status, body } = problem(result)
+      return c.json(body, status)
+    }
+    return c.json((await readPage(c.var.company.id, year))!, 200)
+  })
+
+  app.openapi(previewRoute, async (c) => {
+    const { year, sectionId } = c.req.valid('param')
+    if (!isSection(sectionId)) return c.json(notInReport, 400)
+    const facts = await previewSectionFacts(db, c.var.company.id, year, sectionId)
+    // null: no report, or a section its type doesn't have
+    if (!facts) return (await readReport(db, c.var.company.id, year)) ? c.json(notInReport, 400) : c.json(notFound, 404)
+    return c.json({ facts }, 200)
   })
 
   app.openapi(historyRoute(BASE, 'IFRS report'), async (c) => {

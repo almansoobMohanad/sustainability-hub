@@ -92,7 +92,7 @@ export function createApp({
   app.route('/', emissionRoutes({ db, auth }))
   app.route('/', sedgRoutes({ db, auth }))
   app.route('/', esgReadyRoutes({ db, auth }))
-  app.route('/', ifrsRoutes({ db, auth }))
+  app.route('/', ifrsRoutes({ db, auth, ai }))
   app.route('/', aiRoutes({ db, auth, ai }))
   app.route('/', summaryRoutes({ db, auth, ai }))
 

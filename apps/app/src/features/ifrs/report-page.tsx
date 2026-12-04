@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { ArrowLeft, Ellipsis, Settings2, Trash2 } from 'lucide-react'
+import { ArrowLeft, Ellipsis, Settings2, Sparkles, Trash2 } from 'lucide-react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,6 +27,7 @@ import { HistorySheet } from '@/features/reports/history-sheet'
 import { SaveLine } from '@/features/reports/save-line'
 import { useAutosave, type ReportChanges } from '@/features/reports/use-autosave'
 import { ApiRequestError, errorMessage } from '@/lib/api'
+import { DraftAllDialog } from './draft-all-dialog'
 import { SECTION_STATUS, historyPartLabel, initials, periodText, reportTypeLabel, reportYearLabel } from './labels'
 import {
   applyIfrsAnswers,
@@ -35,6 +36,7 @@ import {
   ifrsReportQueryOptions,
   saveIfrsAnswers,
   sectionRow,
+  sectionsToDraft,
   useDeleteReport,
   type AnswersSaved,
   type IfrsReport,
@@ -95,7 +97,7 @@ function Workspace({ report, companyId, sectionId }: { report: IfrsReport; compa
   const queryClient = useQueryClient()
   const year = report.year
   const [answers, setAnswers] = useState<IfrsAnswers>(report.answers)
-  const [dialog, setDialog] = useState<'settings' | 'delete' | null>(null)
+  const [dialog, setDialog] = useState<'settings' | 'delete' | 'draft-all' | null>(null)
 
   const save = useCallback(
     (changes: ReportChanges<IfrsAnswer>, options?: { keepalive?: boolean }) => saveIfrsAnswers(year, changes, options),
@@ -154,6 +156,12 @@ function Workspace({ report, companyId, sectionId }: { report: IfrsReport; compa
               query={ifrsHistoryQueryOptions(companyId, year)}
               partLabel={historyPartLabel}
             />
+            {report.aiProvider ? (
+              <Button variant="outline" className="h-10 rounded-full" onClick={() => setDialog('draft-all')}>
+                <Sparkles aria-hidden />
+                Draft empty sections
+              </Button>
+            ) : null}
             <Button variant="outline" className="h-10 rounded-full" onClick={() => setDialog('settings')}>
               <Settings2 aria-hidden />
               Report settings
@@ -235,6 +243,15 @@ function Workspace({ report, companyId, sectionId }: { report: IfrsReport; compa
 
       {dialog === 'settings' ? (
         <SettingsDialog companyId={companyId} report={report} beforeSave={autosave.flush} onClose={() => setDialog(null)} />
+      ) : dialog === 'draft-all' && report.aiProvider ? (
+        <DraftAllDialog
+          companyId={companyId}
+          report={report}
+          provider={report.aiProvider}
+          sections={sectionsToDraft(report, sections, answers)}
+          beforeStart={autosave.flush}
+          onClose={() => setDialog(null)}
+        />
       ) : dialog === 'delete' ? (
         <DeleteDialog companyId={companyId} report={report} onClose={() => setDialog(null)} />
       ) : null}

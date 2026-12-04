@@ -85,6 +85,13 @@
       "when": 1796270978027,
       "tag": "0011_ifrs_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796348908034,
+      "tag": "0012_ifrs_ai_drafts",
+      "breakpoints": true
     }
   ]
 }

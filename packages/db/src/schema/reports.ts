@@ -177,6 +177,26 @@ export const ifrsReports = pgTable(
   A change after an approval keeps approved_at/approved_by (who approved it
   last) and sets needs_check: the section shows "Check again".
 */
+/** The same shape as Fact in apps/api/src/ai/draft.ts */
+type IfrsStoredFact = { id: string; label: string; kind: 'figure' | 'text'; value: string }
+
+/**
+ * A section's last AI draft (rules: apps/api/src/reports/ifrs-ai.ts). Figures
+ * are placeholders ({{F1}}) filled from `facts`. `waiting`: it waits for "Use
+ * this" or "Keep mine"; otherwise it's what the current text came from.
+ */
+export type IfrsAiDraft = {
+  paragraphs: { text: string; sources: string[] }[]
+  missing: string[]
+  facts: IfrsStoredFact[]
+  /** A change of the text ("Change with AI") rather than a new draft */
+  revision: boolean
+  model: string
+  draftedAt: string
+  draftedBy: string | null
+  waiting: boolean
+}
+
 export const ifrsSections = pgTable(
   'ifrs_sections',
   {
@@ -193,6 +213,14 @@ export const ifrsSections = pgTable(
     approvedAt: timestamp({ withTimezone: true }),
     approvedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
     needsCheck: boolean().notNull().default(false),
+    /** The last AI draft; null when there's none (or it was dismissed) */
+    aiDraft: jsonb().$type<IfrsAiDraft>(),
+    /**
+     * The calculated figures the text was last checked against: set when an AI
+     * draft goes in and when the section is approved. When the company's
+     * figures differ, an approved section has to be checked again.
+     */
+    figures: jsonb().$type<IfrsStoredFact[]>(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
   },
