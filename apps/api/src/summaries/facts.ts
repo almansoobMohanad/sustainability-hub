@@ -189,7 +189,7 @@ function periodText(months: number[], year: number, language: DraftLanguage) {
 }
 
 /** A number with a fixed number of decimals; something small is "less than 0.1", never "0.0" */
-function amountText(value: number, digits: number, language: DraftLanguage) {
+export function amountText(value: number, digits: number, language: DraftLanguage) {
   const smallest = 10 ** -digits
   const format = (number: number) =>
     number.toLocaleString('en-GB', { minimumFractionDigits: digits, maximumFractionDigits: digits })

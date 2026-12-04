@@ -6,9 +6,10 @@ import type { AiConfig } from '../ai/config'
 import {
   DraftAnswer,
   checkDraft,
+  cleanText,
   draftPrompt,
-  isBlocking,
   placeholdersIn,
+  tidyDraft,
   type Draft,
   type DraftIssue,
   type DraftParagraph,
@@ -138,30 +139,10 @@ export async function previewFacts(db: Database, companyId: string, year: number
   return data ? summaryFacts(data, year, language) : null
 }
 
-/**
- * Removes what Postgres can't store in JSON (NUL, half of a character pair)
- * and other invisible control characters, except line breaks and tabs.
- */
-const clean = (text: string) =>
-  text
-    .toWellFormed()
-    .replace(/[^\P{Cc}\n\t]/gu, '')
-    .trim()
+const clean = cleanText
 
 /** Tidies an AI answer; null when it can't be used */
-function usableDraft(draft: Draft, facts: Fact[]): Draft | null {
-  const paragraphs = draft.paragraphs
-    .map(({ text, sources }) => ({ text: clean(text), sources: [...new Set(sources.map(clean))] }))
-    .filter((paragraph) => paragraph.text !== '')
-  const missing = draft.missing
-    .map((item) => clean(item.slice(0, 300)))
-    .filter(Boolean)
-    .slice(0, 10)
-  if (paragraphs.length === 0 || paragraphs.length > SUMMARY_LIMITS.paragraphs) return null
-  if (paragraphs.some((paragraph) => paragraph.text.length > SUMMARY_LIMITS.paragraphLength)) return null
-  const tidy = { paragraphs, missing }
-  return checkDraft(tidy, facts).some(isBlocking) ? null : tidy
-}
+const usableDraft = (draft: Draft, facts: Fact[]) => tidyDraft(draft, facts, SUMMARY_LIMITS)
 
 export async function draftSummary(
   { db, ai }: { db: Database; ai: AiConfig },
