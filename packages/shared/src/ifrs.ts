@@ -617,7 +617,7 @@ export const IFRS_SECTIONS: IfrsSection[] = [
   {
     id: 'emissions',
     title: 'Greenhouse gas emissions',
-    info: 'How the emissions were measured. The figures for the financial year (Scope 1, 2 and 3) will come from your verified entries.',
+    info: 'How the emissions were measured, and the financial year’s figures (Scope 1, 2 and 3), worked out from your verified entries.',
     level: 'starter',
     refs: ['29(a)'],
     questions: [
@@ -1149,6 +1149,23 @@ export function approvalProblem(section: IfrsSection, context: Context, state: I
   if (state.text.trim() === '') return 'Write the section text first.'
   return null
 }
+
+/* ---------- AI drafts ---------- */
+
+export const IFRS_AI_LIMITS = {
+  /** Paragraphs of one AI draft, and characters per paragraph */
+  paragraphs: 12,
+  paragraphLength: 3_000,
+  /** "Change with AI": what to change, in the person's words */
+  requestLength: 300,
+} as const
+
+/**
+ * Whether the AI has something to write a section from: at least one answer.
+ * (The greenhouse gas section also has the company's figures: the API allows
+ * it with verified entries alone.)
+ */
+export const hasAnswers = (section: IfrsSection, context: Context) => sectionProgress(section, context).answered > 0
 
 /** The questions a report asks, by answer key: what the settings change compares */
 export function askedKeys(type: IfrsReportType, reliefs: IfrsReliefUse[], answers: IfrsAnswers) {

@@ -11,6 +11,7 @@ import {
   availableReliefs,
   financialYear,
   financialYearLabel,
+  hasAnswers,
   isStorableText,
   parseIfrsAnswer,
   reportSections,
@@ -223,6 +224,19 @@ test('isStorableText', () => {
   expect(isStorableText('NUL \u0000')).toBe(false)
   expect(isStorableText('half \ud83c')).toBe(false)
   expect(isStorableText('\udf3f other half')).toBe(false)
+})
+
+describe('hasAnswers (what "Draft with AI" needs)', () => {
+  test('any answer of a question the report asks counts; a "doesn’t apply" too; others don’t', () => {
+    const governance = section('governance')
+    const has = (answers: IfrsAnswers, setup = s2) => hasAnswers(governance, { setup, answers })
+    expect(has({})).toBe(false)
+    expect(has({ 'governance.oversight_body': { value: 'The board' } })).toBe(true)
+    expect(has({ 'governance.oversight_mandate': { notApplicable: 'No written mandate yet' } })).toBe(true)
+    // An S2 question, in a Starter report: not asked, so not an answer to draft from
+    expect(has({ 'governance.oversight_mandate': { value: 'Board charter' } }, starter)).toBe(false)
+    expect(has({ 'strategy.progress': { value: 'Elsewhere' } })).toBe(false)
+  })
 })
 
 describe('parseIfrsAnswer', () => {

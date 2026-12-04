@@ -17,6 +17,9 @@ import {
   type NsrfGroup,
 } from '@hub/shared/ifrs'
 import { can, isRole } from '@hub/shared/permissions'
+import type { Fact } from '../ai/draft'
+import { draftViews, reportEmissionFacts } from './ifrs-ai'
+import { changedFigures, figuresOf, readIfrsFigures } from './ifrs-figures'
 import { recordEdit, textArray, type Transaction } from './report-history'
 
 /*
@@ -226,6 +229,8 @@ export async function readReport(db: Database, companyId: string, year: number) 
         approverId: approver.id,
         approverName: approver.name,
         needsCheck: ifrsSections.needsCheck,
+        aiDraft: ifrsSections.aiDraft,
+        figures: ifrsSections.figures,
         updatedAt: ifrsSections.updatedAt,
         editorId: editor.id,
         editorName: editor.name,
@@ -238,6 +243,14 @@ export async function readReport(db: Database, companyId: string, year: number) 
     reportPeople(db, companyId),
   ])
   const canWork = new Set(people.map((one) => one.id))
+  const known = sections.filter((section) => isSection(section.id))
+  const [figures, drafts] = await Promise.all([
+    readIfrsFigures(db, companyId, { start: report.periodStart, end: report.periodEnd }),
+    draftViews(db, known.map((section) => section.aiDraft)),
+  ])
+  const reliefs = report.reliefs as IfrsReliefUse[]
+  const emissionFacts = reportEmissionFacts({ reliefs, firstReport: report.firstReport }, figures)
+  const nowFigures = figuresOf(emissionFacts)
 
   return {
     year: report.year,
@@ -246,12 +259,13 @@ export async function readReport(db: Database, companyId: string, year: number) 
     type: report.type as IfrsReportType,
     nsrfGroup: report.nsrfGroup as NsrfGroup,
     firstReport: report.firstReport,
-    reliefs: report.reliefs as IfrsReliefUse[],
+    reliefs,
     listVersion: report.listVersion,
     answers: report.answers as IfrsAnswers,
-    sections: sections
-      .filter((section) => isSection(section.id))
-      .map((section) => ({
+    sections: known.map((section, index) => {
+      // Figures the text was checked against that are different now (the company's entries changed)
+      const figuresChanged = section.figures ? changedFigures(section.figures, nowFigures) : []
+      return {
         id: section.id,
         text: section.text,
         textVersion: section.textVersion,
@@ -260,10 +274,15 @@ export async function readReport(db: Database, companyId: string, year: number) 
         assignee: section.assigneeId && canWork.has(section.assigneeId) ? person(section.assigneeId, section.assigneeName) : null,
         approvedAt: section.approvedAt?.toISOString() ?? null,
         approvedBy: person(section.approverId, section.approverName),
-        needsCheck: section.needsCheck,
+        needsCheck: section.needsCheck || (section.approvedAt !== null && figuresChanged.length > 0),
+        figuresChanged,
+        aiDraft: drafts[index]!,
         updatedAt: section.updatedAt.toISOString(),
         updatedBy: person(section.editorId, section.editorName),
-      })),
+      }
+    }),
+    /** The greenhouse gas section's figures for the financial year (verified entries) */
+    figures: { facts: emissionFacts, verified: figures.counts.verified, pending: figures.counts.pending },
     people,
     updatedAt: report.updatedAt.toISOString(),
     updatedBy: person(report.editorId, report.editorName),
@@ -414,10 +433,21 @@ export async function assignSection(
   })
 }
 
+/**
+ * @param figures the greenhouse gas section's current figures (currentFigures
+ * in ifrs-ai.ts): approving that section records them, so a later change of
+ * the company's figures sends it back for checking
+ */
 export async function approveSection(
   db: Database,
   companyId: string,
-  { year, sectionId, version, userId }: { year: number; sectionId: string; version: number; userId: string },
+  {
+    year,
+    sectionId,
+    version,
+    userId,
+    figures,
+  }: { year: number; sectionId: string; version: number; userId: string; figures: Fact[] | null },
 ): Promise<Changed<{ approvedAt: string; version: number }> | SectionError> {
   return db.transaction(async (tx) => {
     const report = await lockReport(tx, companyId, year)
@@ -431,10 +461,14 @@ export async function approveSection(
         version: ifrsSections.version,
         approvedAt: ifrsSections.approvedAt,
         needsCheck: ifrsSections.needsCheck,
+        aiDraft: ifrsSections.aiDraft,
+        figures: ifrsSections.figures,
       })
       .from(ifrsSections)
       .where(and(eq(ifrsSections.reportId, report.id), eq(ifrsSections.sectionId, sectionId)))
-    const current = row ?? { text: '', textVersion: 0, version: 0, approvedAt: null, needsCheck: false }
+    const current = row ?? { text: '', textVersion: 0, version: 0, approvedAt: null, needsCheck: false, aiDraft: null, figures: null }
+    // As readReport shows it: an approval whose figures have changed since needs checking again
+    const figuresChanged = Boolean(current.figures && figures && changedFigures(current.figures, figures).length > 0)
     // Approve only what this person has seen
     if (current.version !== version) {
       return { error: 'changed' as const, current: { text: current.text, textVersion: current.textVersion, version: current.version } }
@@ -442,12 +476,22 @@ export async function approveSection(
     const problem = approvalProblem(
       section,
       { setup: report, answers: report.answers },
-      { text: current.text, approvedAt: current.approvedAt?.toISOString() ?? null, needsCheck: current.needsCheck },
+      {
+        text: current.text,
+        approvedAt: current.approvedAt?.toISOString() ?? null,
+        needsCheck: current.needsCheck || (current.approvedAt !== null && figuresChanged),
+      },
     )
     if (problem) return { error: 'invalid' as const, message: problem }
+    if (current.aiDraft?.waiting) return { error: 'invalid' as const, message: 'Use the new AI draft or keep your text first.' }
     const [approved] = await tx
       .update(ifrsSections)
-      .set({ approvedAt: sql`now()`, approvedBy: userId, needsCheck: false })
+      .set({
+        approvedAt: sql`now()`,
+        approvedBy: userId,
+        needsCheck: false,
+        ...(sectionId === 'emissions' && figures ? { figures } : {}),
+      })
       .where(and(eq(ifrsSections.reportId, report.id), eq(ifrsSections.sectionId, sectionId)))
       .returning({ approvedAt: ifrsSections.approvedAt, version: ifrsSections.version })
     const updatedAt = await touchReport(tx, report.id, userId)
