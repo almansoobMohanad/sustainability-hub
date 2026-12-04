@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server'
 import { createDb, loadFactorLibrary, runMigrations } from '@hub/db'
+import { createAiConfig, describeAi, type AiConfig } from './ai/config'
 import { createApp } from './app'
 import { createAuth } from './auth/auth'
 import { createSmtpMailer } from './email/mailer'
@@ -30,6 +31,13 @@ try {
 const problem = databaseConfigProblem(target, { hasCaCertificate: Boolean(caCertificate) })
 if (problem) {
   console.error(`Invalid API configuration: ${problem}`)
+  process.exit(1)
+}
+let ai: AiConfig
+try {
+  ai = createAiConfig(env, { localDatabase: target.kind === 'local' })
+} catch (error) {
+  console.error(`Invalid API configuration: ${(error as Error).message}`)
   process.exit(1)
 }
 console.log(
@@ -66,12 +74,14 @@ const auth = createAuth({
   google: googleOAuth,
 })
 console.log(googleOAuth ? 'Google sign-in: on.' : 'Google sign-in: off (no GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).')
+console.log(describeAi(ai))
 
 let app: ReturnType<typeof createApp>
 try {
   app = createApp({
     db,
     auth,
+    ai,
     trustedProxyHops: env.TRUST_PROXY_HOPS,
     clientIpHeader: env.CLIENT_IP_HEADER,
     appFiles: env.APP_FILES_DIR ? { dir: env.APP_FILES_DIR, appUrl: env.APP_URL } : undefined,

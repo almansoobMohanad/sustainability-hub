@@ -64,6 +64,41 @@
       "when": 1796049395209,
       "tag": "0008_custom_factors",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796098890385,
+      "tag": "0009_ai_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796104970338,
+      "tag": "0010_emission_summaries",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796270978027,
+      "tag": "0011_ifrs_reports",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796348908034,
+      "tag": "0012_ifrs_ai_drafts",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796368079827,
+      "tag": "0013_ai_default_allowance",
+      "breakpoints": true
     }
   ]
 }

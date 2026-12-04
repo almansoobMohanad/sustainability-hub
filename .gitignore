@@ -36,6 +36,9 @@ logs/
 *.crt
 *.pem
 
+# AI model comparisons (apps/api/src/tools/ai-compare.ts)
+apps/api/ai-reports/
+
 # Local notes for AI coding agents (kept on this machine only, never pushed)
 AGENTS.md
 

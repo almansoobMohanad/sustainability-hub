@@ -4,13 +4,16 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
+    "./ai": "./src/ai.ts",
     "./emissions": "./src/emissions.ts",
     "./esg-ready": "./src/esg-ready.ts",
     "./factors": "./src/factors.ts",
+    "./ifrs": "./src/ifrs.ts",
     "./imports": "./src/imports.ts",
     "./permissions": "./src/permissions.ts",
     "./sedg": "./src/sedg.ts",
-    "./sectors": "./src/sectors.ts"
+    "./sectors": "./src/sectors.ts",
+    "./summaries": "./src/summaries.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

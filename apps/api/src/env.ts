@@ -116,6 +116,27 @@ const EnvSchema = z.object({
   // Empty values (e.g. a copied .env.example) count as "not set"
   GOOGLE_CLIENT_ID: z.string().trim().optional().transform((value) => value || undefined),
   GOOGLE_CLIENT_SECRET: z.string().trim().optional().transform((value) => value || undefined),
+
+  /*
+    AI drafting (optional, see ai/config.ts). Without these the app simply has
+    no AI settings.
+  */
+  /** Our AI: the key of our own account at AI_HUB_PROVIDER. Unset = off */
+  AI_HUB_API_KEY: z.string().trim().optional().transform((value) => value || undefined),
+  /** Where our account is (an id from @hub/shared/ai) */
+  AI_HUB_PROVIDER: z.string().trim().optional().transform((value) => value || 'openai'),
+  /** Our AI's model: one of that provider's models in ai/models.ts */
+  AI_HUB_MODEL: z.string().trim().optional().transform((value) => value || 'gpt-6-luna'),
+  /**
+   * Encrypts companies' own API keys: 32 random bytes as base64. Unset = own
+   * keys are off (except in development with the local database). Losing it
+   * means every company has to add its key again.
+   */
+  AI_KEYS_SECRET: z.string().trim().optional().transform((value) => value || undefined),
+  /** After changing AI_KEYS_SECRET: the old one, so keys saved with it still open */
+  AI_KEYS_SECRET_PREVIOUS: z.string().trim().optional().transform((value) => value || undefined),
+  /** Offer models nobody has compared yet (`tested: null` in ai/models.ts). Default: only in development */
+  AI_ALLOW_UNTESTED_MODELS: z.stringbool().default(!isProduction),
 }).refine((value) => Boolean(value.GOOGLE_CLIENT_ID) === Boolean(value.GOOGLE_CLIENT_SECRET), {
   message: 'set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither',
   path: ['GOOGLE_CLIENT_SECRET'],

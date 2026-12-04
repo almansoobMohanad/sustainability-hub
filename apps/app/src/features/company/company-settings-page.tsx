@@ -15,6 +15,8 @@ import { ROLE_DESCRIPTIONS, can } from '@hub/shared/permissions'
 import { SECTORS, SECTOR_INFO, type Sector } from '@hub/shared/sectors'
 import { PageHeader } from '@/components/page-header'
 import { PageBody, PageSection, PageTitle } from '@/components/page-layout'
+import { AiSection } from '@/features/ai/ai-section'
+import { MONTHS } from '@/features/ifrs/labels'
 import { companySettingsQueryOptions, useUpdateCompanySettings } from '@/features/factors/queries'
 import { errorMessage } from '@/lib/api'
 import { authClient } from '@/lib/auth-client'
@@ -26,8 +28,8 @@ import { RolePill } from './role-pill'
 
 /*
   Company settings: name, sector, electricity grid, how entries are verified,
-  the baseline year (Admins change them; everyone sees them) and your own role. One flat section per setting,
-  each saved on its own (its Save button appears once something changed);
+  the baseline year, the financial year end (Admins change them; everyone sees them), AI drafting
+  (Admins and Managers) and your own role. One flat section per setting, each saved on its own (its Save button appears once something changed);
   outcomes are toasts.
 */
 export function CompanySettingsPage() {
@@ -80,6 +82,16 @@ export function CompanySettingsPage() {
           >
             <BaselineSetting companyId={company.id} canEdit={canEdit} />
           </PageSection>
+
+          <PageSection
+            id="settings-financial-year"
+            title="Financial year"
+            info="The month your financial year ends in. IFRS reports cover a financial year; a report keeps the dates it was started with, so a change applies to new reports only."
+          >
+            <FinancialYearSetting companyId={company.id} canEdit={canEdit} />
+          </PageSection>
+
+          <AiSection companyId={company.id} role={me.role} />
 
           <PageSection id="settings-role" title="Your role" info="Roles are given and changed on the Members page.">
             <div className="flex flex-col gap-2">
@@ -312,6 +324,55 @@ function BaselineSetting({ companyId, canEdit }: { companyId: string; canEdit: b
         </SelectContent>
       </Select>
       {choice !== null && choice !== (saved === null ? NO_BASELINE : String(saved)) ? (
+        <Button className="h-10 w-fit rounded-full px-5" onClick={save} disabled={update.isPending}>
+          {update.isPending ? 'Saving...' : 'Save'}
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
+/*
+  The month the financial year ends in: IFRS reports are per financial year.
+  Usually set by the first IFRS report ("New report" asks for it); existing
+  reports keep their own dates.
+*/
+function FinancialYearSetting({ companyId, canEdit }: { companyId: string; canEdit: boolean }) {
+  const settings = useQuery(companySettingsQueryOptions(companyId))
+  const update = useUpdateCompanySettings(companyId)
+  const [choice, setChoice] = useState<string | null>(null)
+  const saved = settings.data?.financialYearEndMonth ?? null
+  const selected = choice ?? (saved === null ? '' : String(saved))
+
+  async function save() {
+    try {
+      await update.mutateAsync({ financialYearEndMonth: Number(selected) })
+      setChoice(null)
+      toast.success(`Financial year now ends in ${MONTHS[Number(selected) - 1]}`, {
+        description: 'Existing IFRS reports keep their dates.',
+      })
+    } catch (error) {
+      toast.error(errorMessage(error))
+    }
+  }
+
+  if (settings.isPending) return <Skeleton className="h-10 w-full max-w-sm" />
+  if (!canEdit) return <p className="text-sm">{saved === null ? 'Not set' : `Ends in ${MONTHS[saved - 1]}`}</p>
+  return (
+    <div className="flex flex-col gap-2 sm:flex-row">
+      <Select value={selected} onValueChange={setChoice}>
+        <SelectTrigger aria-label="Financial year ends in" className="w-full data-[size=default]:h-10 sm:max-w-48">
+          <SelectValue placeholder="Not set" />
+        </SelectTrigger>
+        <SelectContent className="max-h-72">
+          {MONTHS.map((month, index) => (
+            <SelectItem key={month} value={String(index + 1)}>
+              Ends in {month}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {choice !== null && choice !== String(saved) ? (
         <Button className="h-10 w-fit rounded-full px-5" onClick={save} disabled={update.isPending}>
           {update.isPending ? 'Saving...' : 'Save'}
         </Button>

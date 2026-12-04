@@ -8,3 +8,10 @@ packages:
 # esbuild: its script only checks that the right compiler binary is installed.
 allowBuilds:
   esbuild: true
+
+# Only ONE resolved copy of drizzle-orm may exist (two break its types, see
+# packages/db). It can optionally use OpenTelemetry, which the Anthropic SDK
+# brings into apps/api only: pnpm would then install a second copy for apps/api.
+# We don't use Drizzle's OpenTelemetry support, so "-" removes that link.
+overrides:
+  "drizzle-orm>@opentelemetry/api": "-"

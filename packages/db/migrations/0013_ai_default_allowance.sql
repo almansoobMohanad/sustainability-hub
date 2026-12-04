@@ -1,0 +1,2 @@
+ALTER TABLE "ai_platform" ADD COLUMN "default_allowance" bigint DEFAULT 100000 NOT NULL;--> statement-breakpoint
+ALTER TABLE "ai_platform" ADD CONSTRAINT "ai_platform_default_allowance_check" CHECK ("ai_platform"."default_allowance" >= 0);

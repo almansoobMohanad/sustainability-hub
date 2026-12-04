@@ -53,6 +53,33 @@ writes them to `.vercel/project.json` (`orgId`, `projectId`); that folder is git
 
 The deploy job checks all of these first and stops with a list of what's missing.
 
+## AI drafting (optional)
+
+Without these, the live site simply has no AI settings. Add them in Vercel: the
+project > **Settings > Environment Variables**, environment **Production**. They are
+read when a new version starts, so add them before a deploy (or redeploy after).
+
+| Name | Value |
+|---|---|
+| `AI_HUB_API_KEY` | The API key of our own account at the AI provider (OpenAI by default: a project key with a monthly budget). |
+| `AI_HUB_PROVIDER`, `AI_HUB_MODEL` | Only to use another provider or model from `apps/api/src/ai/models.ts`. Default: `openai`, `gpt-6-luna`. |
+| `AI_KEYS_SECRET` | Only if companies may use their own API keys: 32 random bytes as base64 (`node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`). Keep a copy: without it every company has to add its key again. |
+
+Every company gets a small default allowance for our AI: US$0.10 a month, enough
+to try it (a draft costs well under a cent with GPT-6 Luna). The monthly limit for
+everyone (US$20) caps the total. Change these from your computer (this uses the
+live database):
+
+```powershell
+pnpm ai:admin:supabase status                  # the limit, the default, and who used how much
+pnpm ai:admin:supabase default 0.1             # every company we haven't set one for (0 = none)
+pnpm ai:admin:supabase find <part of the company name>
+pnpm ai:admin:supabase grant <company id> 1    # US$1 a month for this company
+pnpm ai:admin:supabase grant <company id> 0    # none for this company, e.g. if it's abused
+pnpm ai:admin:supabase grant <company id> default
+pnpm ai:admin:supabase limit 20                # the most our AI may cost a month, for everyone
+```
+
 ## If the live site is broken anyway
 
 Vercel > the project > **Deployments** > the previous production deployment >

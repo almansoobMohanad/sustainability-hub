@@ -1,6 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto'
-import { afterAll, expect, inject } from 'vitest'
+import { afterAll, beforeAll, expect, inject } from 'vitest'
 import { createDb, sql } from '@hub/db'
+import type { AiConfig } from '../../src/ai/config'
 import { createApp } from '../../src/app'
 import { createAuth } from '../../src/auth/auth'
 import type { Email, Mailer } from '../../src/email/mailer'
@@ -23,8 +24,18 @@ export const PASSWORD = 'correct-horse-battery-staple'
 
 export type ApiResponse<T = any> = { status: number; body: T; headers: Headers }
 
+/** No AI, unless a test file passes its own (with a fake provider: tests never call a real one) */
+const NO_AI: AiConfig = {
+  call: () => {
+    throw new Error('This test must not call an AI provider')
+  },
+  hub: null,
+  vault: null,
+  allowUntested: false,
+}
+
 /** Starts an API for one test file; closed automatically after the file's tests. */
-export function createTestApi() {
+export function createTestApi({ ai = NO_AI }: { ai?: AiConfig } = {}) {
   const { db, pool } = createDb(inject('databaseUrl'))
   const emails: Email[] = []
   const mailer: Mailer = {
@@ -39,7 +50,7 @@ export function createTestApi() {
     secret: 'test-secret-that-is-at-least-32-characters-long',
     checkBreachedPasswords: false,
   })
-  const app = createApp({ db, auth, trustedProxyHops: 0, googleSignIn: false, logRequests: false })
+  const app = createApp({ db, auth, ai, trustedProxyHops: 0, googleSignIn: false, logRequests: false })
   afterAll(() => pool.end())
 
   /** The latest email to `to` whose subject matches (sending happens in the background: wait briefly). */
@@ -56,6 +67,27 @@ export function createTestApi() {
 }
 
 export type TestApi = ReturnType<typeof createTestApi>
+
+/**
+ * For test files that change AI data shared by all companies (the platform's
+ * budget and off switch, the age of all usage). Test files run at the same
+ * time on one database, so without this they'd disturb each other at random:
+ * only one file that calls this runs at a time, the others wait.
+ */
+export function useAiTablesAlone() {
+  const { pool } = createDb(inject('databaseUrl'), { maxConnections: 1 })
+  let release: () => void = () => {}
+  beforeAll(async () => {
+    // Postgres holds the lock for this connection until it's closed, so keep it checked out
+    const client = await pool.connect()
+    release = () => client.release(true)
+    await client.query("select pg_advisory_lock(hashtext('tests: ai tables'))")
+  })
+  afterAll(async () => {
+    release()
+    await pool.end()
+  })
+}
 
 /** Somebody using the API: a browser with its own cookies and IP address. */
 export class Person {
@@ -102,6 +134,7 @@ export class Person {
 
   get = <T = any>(path: string) => this.request<T>('GET', path)
   post = <T = any>(path: string, body: unknown = {}) => this.request<T>('POST', path, body)
+  put = <T = any>(path: string, body: unknown) => this.request<T>('PUT', path, body)
   patch = <T = any>(path: string, body: unknown) => this.request<T>('PATCH', path, body)
   delete = <T = any>(path: string) => this.request<T>('DELETE', path)
 
