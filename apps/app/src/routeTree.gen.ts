@@ -27,6 +27,8 @@ import { Route as AppSettingsCompanyRouteImport } from './routes/_app/settings/c
 import { Route as AppSettingsMembersRouteImport } from './routes/_app/settings/members'
 import { Route as AppSettingsSourcesRouteImport } from './routes/_app/settings/sources'
 import { Route as AuthInvitationsInvitationIdRouteImport } from './routes/_auth/invitations/$invitationId'
+import { Route as AppReportsIfrsIndexRouteImport } from './routes/_app/reports/ifrs/index'
+import { Route as AppReportsIfrsYearRouteImport } from './routes/_app/reports/ifrs/$year'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -117,6 +119,16 @@ const AuthInvitationsInvitationIdRoute =
     path: '/invitations/$invitationId',
     getParentRoute: () => AuthRoute,
   } as any)
+const AppReportsIfrsIndexRoute = AppReportsIfrsIndexRouteImport.update({
+  id: '/reports/ifrs/',
+  path: '/reports/ifrs/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppReportsIfrsYearRoute = AppReportsIfrsYearRouteImport.update({
+  id: '/reports/ifrs/$year',
+  path: '/reports/ifrs/$year',
+  getParentRoute: () => AppRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -135,6 +147,8 @@ export interface FileRoutesByFullPath {
   '/settings/sources': typeof AppSettingsSourcesRoute
   '/invitations/$invitationId': typeof AuthInvitationsInvitationIdRoute
   '/emissions/': typeof AppEmissionsIndexRoute
+  '/reports/ifrs/$year': typeof AppReportsIfrsYearRoute
+  '/reports/ifrs/': typeof AppReportsIfrsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
@@ -153,6 +167,8 @@ export interface FileRoutesByTo {
   '/settings/sources': typeof AppSettingsSourcesRoute
   '/invitations/$invitationId': typeof AuthInvitationsInvitationIdRoute
   '/emissions': typeof AppEmissionsIndexRoute
+  '/reports/ifrs/$year': typeof AppReportsIfrsYearRoute
+  '/reports/ifrs': typeof AppReportsIfrsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -174,6 +190,8 @@ export interface FileRoutesById {
   '/_app/settings/sources': typeof AppSettingsSourcesRoute
   '/_auth/invitations/$invitationId': typeof AuthInvitationsInvitationIdRoute
   '/_app/emissions/': typeof AppEmissionsIndexRoute
+  '/_app/reports/ifrs/$year': typeof AppReportsIfrsYearRoute
+  '/_app/reports/ifrs/': typeof AppReportsIfrsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -194,6 +212,8 @@ export interface FileRouteTypes {
     | '/settings/sources'
     | '/invitations/$invitationId'
     | '/emissions/'
+    | '/reports/ifrs/$year'
+    | '/reports/ifrs/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -212,6 +232,8 @@ export interface FileRouteTypes {
     | '/settings/sources'
     | '/invitations/$invitationId'
     | '/emissions'
+    | '/reports/ifrs/$year'
+    | '/reports/ifrs'
   id:
     | '__root__'
     | '/_app'
@@ -232,6 +254,8 @@ export interface FileRouteTypes {
     | '/_app/settings/sources'
     | '/_auth/invitations/$invitationId'
     | '/_app/emissions/'
+    | '/_app/reports/ifrs/$year'
+    | '/_app/reports/ifrs/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -367,6 +391,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthInvitationsInvitationIdRouteImport
       parentRoute: typeof AuthRoute
     }
+    '/_app/reports/ifrs/': {
+      id: '/_app/reports/ifrs/'
+      path: '/reports/ifrs'
+      fullPath: '/reports/ifrs/'
+      preLoaderRoute: typeof AppReportsIfrsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/reports/ifrs/$year': {
+      id: '/_app/reports/ifrs/$year'
+      path: '/reports/ifrs/$year'
+      fullPath: '/reports/ifrs/$year'
+      preLoaderRoute: typeof AppReportsIfrsYearRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
@@ -379,6 +417,8 @@ interface AppRouteChildren {
   AppSettingsMembersRoute: typeof AppSettingsMembersRoute
   AppSettingsSourcesRoute: typeof AppSettingsSourcesRoute
   AppEmissionsIndexRoute: typeof AppEmissionsIndexRoute
+  AppReportsIfrsYearRoute: typeof AppReportsIfrsYearRoute
+  AppReportsIfrsIndexRoute: typeof AppReportsIfrsIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -390,6 +430,8 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsMembersRoute: AppSettingsMembersRoute,
   AppSettingsSourcesRoute: AppSettingsSourcesRoute,
   AppEmissionsIndexRoute: AppEmissionsIndexRoute,
+  AppReportsIfrsYearRoute: AppReportsIfrsYearRoute,
+  AppReportsIfrsIndexRoute: AppReportsIfrsIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
