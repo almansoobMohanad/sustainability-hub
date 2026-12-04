@@ -11,9 +11,13 @@ import { errorMessage } from '@/lib/api'
   that matters, raise AI_AGREEMENT_VERSION (@hub/shared/ai).
 */
 
-/** How this provider handles what it gets, as far as it's published (checked 2026-12-01) */
-function providerText(provider: AiProviderId) {
+/** How this provider handles what it gets, as far as it's published (checked 2026-12-01; OpenAI 2026-12-04) */
+function providerText(provider: AiProviderId, ours: boolean) {
   const name = AI_PROVIDER_NAMES[provider]
+  // Our own OpenAI account: its API data controls page. It names no default country, and offers no processing in Malaysia or Singapore.
+  if (ours && provider === 'openai') {
+    return `${name} doesn't use it to train its models. It keeps it for up to 30 days to check for misuse, then deletes it. It may be processed outside Malaysia.`
+  }
   switch (provider) {
     case 'deepinfra':
       return `${name} says it doesn't store what it gets for this AI, or train on it. It doesn't say in which countries it runs.`
@@ -70,7 +74,7 @@ export function AgreementDialog({
             When an Admin or Manager uses AI, the information that text needs is sent to {name}: for example figures,
             answers and parts of documents. Nothing is sent before that.
           </li>
-          <li>{providerText(provider)}</li>
+          <li>{providerText(provider, ours)}</li>
           <li>
             We leave out people&apos;s names and emails where we can, but answers and documents can still contain
             personal details.

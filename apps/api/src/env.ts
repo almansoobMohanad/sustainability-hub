@@ -121,10 +121,12 @@ const EnvSchema = z.object({
     AI drafting (optional, see ai/config.ts). Without these the app simply has
     no AI settings.
   */
-  /** Our AI: the key of our own DeepInfra account. Unset = off */
+  /** Our AI: the key of our own account at AI_HUB_PROVIDER. Unset = off */
   AI_HUB_API_KEY: z.string().trim().optional().transform((value) => value || undefined),
-  /** Our AI's model: one of the DeepInfra models in ai/models.ts */
-  AI_HUB_MODEL: z.string().trim().optional().transform((value) => value || 'Qwen/Qwen3.8-27B'),
+  /** Where our account is (an id from @hub/shared/ai) */
+  AI_HUB_PROVIDER: z.string().trim().optional().transform((value) => value || 'openai'),
+  /** Our AI's model: one of that provider's models in ai/models.ts */
+  AI_HUB_MODEL: z.string().trim().optional().transform((value) => value || 'gpt-6-luna'),
   /**
    * Encrypts companies' own API keys: 32 random bytes as base64. Unset = own
    * keys are off (except in development with the local database). Losing it

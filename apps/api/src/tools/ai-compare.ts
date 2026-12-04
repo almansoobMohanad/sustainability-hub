@@ -18,13 +18,13 @@ import { COMPARE_CASES, checkExpectations, type CompareCase } from './ai-compare
   offered to people:
 
     pnpm --filter @hub/api ai:compare                 what it would do and cost at most; sends nothing
-    pnpm --filter @hub/api ai:compare --run           the two DeepInfra models
+    pnpm --filter @hub/api ai:compare --run           our AI's model (AI_HUB_PROVIDER + AI_HUB_MODEL)
     ... --run --models anthropic:claude-sonnet-5-5    other models (comma separated, provider:model)
     ... --run --runs 3                                each case 3 times (answers vary)
     ... --max-usd 1                                   never spend more than this (default 0.50)
 
   Keys come from the environment or apps/api/.env: AI_COMPARE_<PROVIDER>_API_KEY,
-  e.g. AI_COMPARE_ANTHROPIC_API_KEY. DeepInfra also uses AI_HUB_API_KEY.
+  e.g. AI_COMPARE_ANTHROPIC_API_KEY. Our AI's provider also uses AI_HUB_API_KEY.
 
   The report (apps/api/ai-reports/, git-ignored) shows the automatic checks, the
   time and the cost, and every text, for people to judge. If a model is good
@@ -62,14 +62,19 @@ const models: AiModel[] = options.models
         fail(`Unknown model "${name.trim()}". Known:\n${AI_MODELS.map((model) => `  ${model.provider}:${model.id}`).join('\n')}`)
       )
     })
-  : AI_MODELS.filter((model) => model.provider === 'deepinfra')
+  : [
+      findModel(env.AI_HUB_PROVIDER, env.AI_HUB_MODEL) ??
+        fail(`AI_HUB_PROVIDER "${env.AI_HUB_PROVIDER}" with AI_HUB_MODEL "${env.AI_HUB_MODEL}" isn't in ai/models.ts`),
+    ]
+
+const isHubProvider = (model: AiModel) => model.provider === env.AI_HUB_PROVIDER
 
 const settingFor = (model: AiModel) =>
-  model.provider === 'deepinfra' ? 'AI_HUB_API_KEY' : `AI_COMPARE_${model.provider.toUpperCase()}_API_KEY`
+  isHubProvider(model) ? 'AI_HUB_API_KEY' : `AI_COMPARE_${model.provider.toUpperCase()}_API_KEY`
 
 function keyFor(model: AiModel) {
   const key = process.env[`AI_COMPARE_${model.provider.toUpperCase()}_API_KEY`]?.trim()
-  return key || (model.provider === 'deepinfra' ? env.AI_HUB_API_KEY : undefined)
+  return key || (isHubProvider(model) ? env.AI_HUB_API_KEY : undefined)
 }
 
 function requestFor({ task, facts, language, revision }: CompareCase): AiRequest {

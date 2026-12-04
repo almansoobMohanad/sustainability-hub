@@ -453,6 +453,7 @@ describe('the key vault', () => {
 describe('configuration', () => {
   const env = {
     NODE_ENV: 'production',
+    AI_HUB_PROVIDER: 'deepinfra',
     AI_HUB_MODEL: 'Qwen/Qwen3.8-27B',
     AI_ALLOW_UNTESTED_MODELS: false,
   }
@@ -476,13 +477,20 @@ describe('configuration', () => {
     const config = createAiConfig(withKey, local)
     expect(config.hub?.model.label).toBe('Qwen3.8 27B')
     expect(describeAi(config)).not.toContain('secret-hub-key')
+    // Our AI can be at any provider in the list, e.g. OpenAI (the default)
+    const openAi = createAiConfig({ ...withKey, AI_HUB_PROVIDER: 'openai', AI_HUB_MODEL: 'gpt-6-luna' }, local)
+    expect(openAi.hub?.model).toMatchObject({ provider: 'openai', id: 'gpt-6-luna' })
+    expect(describeAi(openAi)).toBe("AI: ours GPT-6 Luna (OpenAI), companies' own keys off.")
     if (config.hub?.model.tested === null) {
       expect(createAiConfig({ ...withKey, AI_ALLOW_UNTESTED_MODELS: false }, local).hub).toBeNull()
     }
   })
 
   test('wrong settings stop the server with a message that never repeats them', () => {
+    // A model of another provider, and a provider without that model
     expect(() => createAiConfig({ ...env, AI_HUB_API_KEY: 'k', AI_HUB_MODEL: 'gpt-6.2-sol' }, local)).toThrow('AI_HUB_MODEL')
+    expect(() => createAiConfig({ ...env, AI_HUB_API_KEY: 'k', AI_HUB_PROVIDER: 'openai' }, local)).toThrow('AI_HUB_PROVIDER')
+    expect(() => createAiConfig({ ...env, AI_HUB_API_KEY: 'k', AI_HUB_PROVIDER: 'nowhere' }, local)).toThrow('AI_HUB_PROVIDER')
     const wrong = { ...env, AI_KEYS_SECRET: 'my-weak-secret' }
     expect(() => createAiConfig(wrong, local)).toThrow('AI_KEYS_SECRET must be 32 random bytes')
     expect(() => createAiConfig(wrong, local)).not.toThrow('my-weak-secret')

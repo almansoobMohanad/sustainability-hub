@@ -31,7 +31,20 @@ export type AiModel = {
 }
 
 export const AI_MODELS: readonly AiModel[] = [
-  // Our AI. DeepInfra's list prices: it had a 25% discount on Qwen, which can end at any time.
+  // Our AI (AI_HUB_PROVIDER + AI_HUB_MODEL). OpenAI's standard prices, checked 2026-12-04 on its model
+  // and pricing pages. Prompts over 272,000 tokens cost more; ours are far smaller (MAX_INPUT_BYTES).
+  {
+    provider: 'openai',
+    id: 'gpt-6-luna',
+    label: 'GPT-6 Luna',
+    inputUsdPerMillion: 0.1,
+    outputUsdPerMillion: 0.5,
+    reasoning: 'low',
+    // 19 cases x 3 (ai-reports/comparison-2026-12-04T01-32-37.md): good in English and Malay. Weak spot: a contradiction
+    // between two texts is sometimes written anyway (always listed under "missing"). Malay wording still to be checked.
+    tested: '2026-12-04',
+  },
+  // DeepInfra's list prices: it had a 25% discount on Qwen, which can end at any time.
   {
     provider: 'deepinfra',
     id: 'Qwen/Qwen3.8-27B',
