@@ -20,12 +20,11 @@ export type AiConfig = {
   allowUntested: boolean
 }
 
-/** The host of our own account */
-const HUB_PROVIDER = 'deepinfra'
-
 type AiEnv = {
   NODE_ENV: string
   AI_HUB_API_KEY?: string
+  /** The host of our own account */
+  AI_HUB_PROVIDER: string
   AI_HUB_MODEL: string
   AI_KEYS_SECRET?: string
   AI_KEYS_SECRET_PREVIOUS?: string
@@ -50,10 +49,12 @@ export function createAiConfig(env: AiEnv, { localDatabase }: { localDatabase: b
 
   let hub: AiConfig['hub'] = null
   if (env.AI_HUB_API_KEY) {
-    const model = findModel(HUB_PROVIDER, env.AI_HUB_MODEL)
+    const model = findModel(env.AI_HUB_PROVIDER, env.AI_HUB_MODEL)
     if (!model) {
-      const known = AI_MODELS.filter((other) => other.provider === HUB_PROVIDER).map((other) => other.id)
-      throw new Error(`AI_HUB_MODEL "${env.AI_HUB_MODEL}" is unknown. Use one of: ${known.join(', ')}`)
+      const known = AI_MODELS.map((other) => `${other.provider} ${other.id}`)
+      throw new Error(
+        `AI_HUB_PROVIDER "${env.AI_HUB_PROVIDER}" with AI_HUB_MODEL "${env.AI_HUB_MODEL}" is unknown. Use one of:\n  ${known.join('\n  ')}`,
+      )
     }
     if (isOffered(model)) hub = { model, apiKey: env.AI_HUB_API_KEY }
   }
