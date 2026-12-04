@@ -10,7 +10,7 @@ export * from './auth'
 export * from './factors'
 // Emission entries, their audit trail and spreadsheet imports
 export * from './emissions'
-// Reports (SEDG, ESG Ready) and their edit history
+// Reports (SEDG, ESG Ready, IFRS S1 and S2) and their edit history
 export * from './reports'
 // AI drafting: connections, companies' own keys (encrypted), allowances and usage
 export * from './ai'
