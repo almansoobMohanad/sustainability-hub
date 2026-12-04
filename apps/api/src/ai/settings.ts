@@ -78,7 +78,8 @@ export async function readAiSettings(
           modelLabel: ai.hub.model.label,
           // Turned off, or this month's budget for everyone is used up
           paused: !platform || !platform.enabled || platform.spent >= platform.monthlyLimit,
-          allowanceUsd: toUsd(grant?.allowance ?? 0),
+          // Ours for this company, else the default for everyone
+          allowanceUsd: toUsd(grant?.allowance ?? platform?.defaultAllowance ?? 0),
           usedUsd: toUsd(month.hub),
         }
       : null,

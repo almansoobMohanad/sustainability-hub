@@ -51,9 +51,10 @@ export const aiKeys = pgTable('ai_keys', {
 })
 
 /*
-  How much of OUR AI a company may use each month. No row = nothing: anyone can
-  sign up and create companies, so a free default could be abused. We grant it
-  per company with `pnpm --filter @hub/api ai:admin`.
+  How much of OUR AI a company may use each month, set by us per company with
+  `pnpm --filter @hub/api ai:admin grant` (0 = none, e.g. to stop abuse). No row
+  = ai_platform's default allowance. Anyone can sign up and create companies,
+  so that default stays small: the platform's monthly limit caps the total.
 */
 export const aiGrants = pgTable(
   'ai_grants',
@@ -68,8 +69,9 @@ export const aiGrants = pgTable(
 )
 
 /*
-  Our AI for everyone: the off switch and the most it may cost us in a month.
-  In the database (not the environment), so it works at once, without a deploy.
+  Our AI for everyone: the off switch, the most it may cost us in a month, and
+  the allowance of companies we haven't set one for. In the database (not the
+  environment), so it works at once, without a deploy.
   At most one row (id is always true); no row = the defaults below.
 */
 export const aiPlatform = pgTable(
@@ -78,11 +80,14 @@ export const aiPlatform = pgTable(
     id: boolean().primaryKey().default(true),
     enabled: boolean().notNull().default(true),
     monthlyLimit: microUsd().notNull().default(20_000_000),
+    /** US$0.10 a month: enough to try it (a draft costs well under a cent with GPT-6 Luna) */
+    defaultAllowance: microUsd().notNull().default(100_000),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     check('ai_platform_one_row_check', sql`${table.id}`),
     check('ai_platform_limit_check', sql`${table.monthlyLimit} >= 0`),
+    check('ai_platform_default_allowance_check', sql`${table.defaultAllowance} >= 0`),
   ],
 )
 

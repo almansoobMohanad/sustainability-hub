@@ -64,10 +64,11 @@ async function companyWithOwnKey(apiKey = newKey()) {
   return company
 }
 
-async function companyOnHub(allowance: number) {
+/** @param allowance ours for this company; 'default' = none set, so ai_platform's default applies */
+async function companyOnHub(allowance: number | 'default') {
   const company = await createCompany(api, { template: false })
   expect((await company.admin.patch('/v1/ai/settings', { mode: 'hub', agreed: true })).status).toBe(200)
-  if (allowance > 0) await api.db.insert(aiGrants).values({ organizationId: company.id, monthlyAllowance: allowance })
+  if (allowance !== 'default') await api.db.insert(aiGrants).values({ organizationId: company.id, monthlyAllowance: allowance })
   return company
 }
 
@@ -166,12 +167,12 @@ describe('who may see and change the AI settings', () => {
 })
 
 describe('turning AI on and off', () => {
-  test('a new company starts off, with no allowance', async () => {
+  test('a new company starts off, with the default allowance', async () => {
     const { admin } = await createCompany(api, { template: false })
     const { body } = await admin.get('/v1/ai/settings')
     expect(body).toMatchObject({
       mode: 'off',
-      hub: { provider: 'deepinfra', paused: false, allowanceUsd: 0, usedUsd: 0 },
+      hub: { provider: 'deepinfra', paused: false, allowanceUsd: 0.1, usedUsd: 0 },
       own: { key: null, monthlyLimitUsd: null },
     })
     expect(new Date(body.resetsAt).getUTCDate()).toBe(1)
@@ -422,10 +423,30 @@ describe('spending', () => {
     })
   })
 
-  test('our AI needs an allowance from us', async () => {
+  test('a company we set to 0 gets no AI from us, whatever the default', async () => {
     const company = await companyOnHub(0)
     expect(code(await draft(company))).toBe('ai_no_allowance')
+    expect((await company.admin.get('/v1/ai/settings')).body.hub.allowanceUsd).toBe(0)
     expect(provider).not.toHaveBeenCalled()
+  })
+
+  test("a company we set nothing for gets the platform's default allowance", async () => {
+    const company = await companyOnHub('default')
+    expect(code(await draft(company))).toBe('ok')
+    expect((await company.admin.get('/v1/ai/settings')).body.hub.allowanceUsd).toBe(0.1)
+
+    // Changed for everyone at once: to nothing, then to less than one request reserves
+    await api.db.insert(aiPlatform).values({ defaultAllowance: 0 })
+    expect(code(await draft(company))).toBe('ai_no_allowance')
+    const [{ cost, reserved }] = await usageOf(company)
+    await api.db.update(aiPlatform).set({ defaultAllowance: cost + Math.floor(reserved / 2) })
+    expect(code(await draft(company))).toBe('ai_allowance_used')
+    expect(provider).toHaveBeenCalledOnce()
+
+    // Our own allowance for a company wins over the default
+    await api.db.insert(aiGrants).values({ organizationId: company.id, monthlyAllowance: MICRO })
+    expect(code(await draft(company))).toBe('ok')
+    expect((await company.admin.get('/v1/ai/settings')).body.hub.allowanceUsd).toBe(1)
   })
 
   test('two requests at the same moment never use the same allowance', async () => {

@@ -42,7 +42,7 @@ export const MAX_KEY_TESTS_PER_HOUR = 10
 export const KEY_TEST = 'key_test'
 
 /** Must match the column defaults of ai_platform (used when it has no row) */
-const PLATFORM_DEFAULTS = { enabled: true, monthlyLimit: 20_000_000 }
+const PLATFORM_DEFAULTS = { enabled: true, monthlyLimit: 20_000_000, defaultAllowance: 100_000 }
 
 export const monthStart = sql`date_trunc('month', now(), 'UTC')`
 const isStale = sql`${aiUsage.status} = 'reserved' and ${aiUsage.createdAt} < now() - make_interval(mins => ${STALE_MINUTES})`
@@ -74,10 +74,14 @@ export async function companyMonth(db: Executor, companyId: string) {
   return row
 }
 
-/** Our AI for everyone: on or off, the limit, and what this month has (probably) cost us */
+/** Our AI for everyone: on or off, the limit, the default allowance, and what this month has (probably) cost us */
 export async function platformMonth(db: Executor) {
   const [settings] = await db
-    .select({ enabled: aiPlatform.enabled, monthlyLimit: aiPlatform.monthlyLimit })
+    .select({
+      enabled: aiPlatform.enabled,
+      monthlyLimit: aiPlatform.monthlyLimit,
+      defaultAllowance: aiPlatform.defaultAllowance,
+    })
     .from(aiPlatform)
   const [month] = await db
     .select({ spent: sql<number>`coalesce(sum(${platformAmount}), 0)`.mapWith(Number) })
@@ -140,7 +144,10 @@ async function chooseConnection(
     allowance: string | null
   }>(sql`
     select s.mode, s.own_model, s.own_monthly_limit as own_limit, k.provider, k.encrypted_key,
-           g.monthly_allowance as allowance
+           -- A company we set an allowance for (0 included) keeps it; others get the default
+           coalesce(g.monthly_allowance,
+                    (select p.default_allowance from ${aiPlatform} p),
+                    ${PLATFORM_DEFAULTS.defaultAllowance}) as allowance
       from ${aiSettings} s
       left join ${aiKeys} k on k.organization_id = s.organization_id
       left join ${aiGrants} g on g.organization_id = s.organization_id
