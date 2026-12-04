@@ -26,7 +26,8 @@ const MAX_COMPANY_SOURCES = 300
   Always the session's active company (requireCompany), never an id from the request.
 
     GET    /api/v1/company/settings                 everyone in the company
-    PATCH  /api/v1/company/settings                 Admin (sector, verification, baseline year, electricity region)
+    PATCH  /api/v1/company/settings                 Admin (sector, verification, baseline year, electricity region,
+                                                    financial year end)
     GET    /api/v1/company/sources?year=2026        everyone: the sources + factors for that year (max 300)
     POST   /api/v1/company/sources                  Admin, Manager: add sources
     DELETE /api/v1/company/sources/{sourceId}       Admin, Manager: stop tracking one
@@ -43,6 +44,8 @@ const SettingsSchema = z
     baselineYear: z.number().int().nullable(),
     /** The company's electricity grid; null until chosen (companies older than this setting) */
     electricityRegion: z.enum(ELECTRICITY_REGIONS).nullable(),
+    /** The month the financial year ends in (1-12); null until chosen (asked with the first IFRS report) */
+    financialYearEndMonth: z.number().int().nullable(),
   })
   .openapi('CompanySettings')
 
@@ -79,6 +82,8 @@ const patchSettingsRoute = createRoute({
               baselineYear: z.number().int().min(1990).nullable().optional(),
               // Only the setting; routes/electricity.ts also changes the sources and existing entries
               electricityRegion: z.enum(ELECTRICITY_REGIONS).optional(),
+              // Existing IFRS reports keep their own dates
+              financialYearEndMonth: z.number().int().min(1).max(12).optional(),
             })
             .refine((changes) => Object.keys(changes).length > 0, 'Nothing to change'),
         },
@@ -180,6 +185,7 @@ export function companyRoutes({ db, auth }: { db: Database; auth: Auth }) {
         requireVerification: companySettings.requireVerification,
         baselineYear: companySettings.baselineYear,
         electricityRegion: companySettings.electricityRegion,
+        financialYearEndMonth: companySettings.financialYearEndMonth,
       })
       .from(companySettings)
       .where(eq(companySettings.organizationId, companyId))
@@ -188,6 +194,7 @@ export function companyRoutes({ db, auth }: { db: Database; auth: Auth }) {
       requireVerification: row?.requireVerification ?? true,
       baselineYear: row?.baselineYear ?? null,
       electricityRegion: isElectricityRegion(row?.electricityRegion) ? row.electricityRegion : null,
+      financialYearEndMonth: row?.financialYearEndMonth ?? null,
     }
   }
 

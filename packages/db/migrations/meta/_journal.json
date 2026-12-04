@@ -78,6 +78,13 @@
       "when": 1796104970338,
       "tag": "0010_emission_summaries",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796270978027,
+      "tag": "0011_ifrs_reports",
+      "breakpoints": true
     }
   ]
 }

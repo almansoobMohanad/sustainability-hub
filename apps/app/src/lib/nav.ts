@@ -1,5 +1,6 @@
 import type { LinkProps } from '@tanstack/react-router'
 import {
+  BookOpenCheck,
   Building2,
   CirclePlus,
   ClipboardCheck,
@@ -58,6 +59,12 @@ export const appNav: AppNavGroup[] = [
         label: 'ESG Ready',
         to: '/reports/esg-ready',
         icon: ClipboardCheck,
+        permission: { resource: 'reports', action: 'update' },
+      },
+      {
+        label: 'IFRS S1 & S2',
+        to: '/reports/ifrs',
+        icon: BookOpenCheck,
         permission: { resource: 'reports', action: 'update' },
       },
     ],

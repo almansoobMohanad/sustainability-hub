@@ -114,6 +114,8 @@ export type CompanySettings = {
   baselineYear: number | null
   /** The company's electricity grid; null until an Admin chooses one */
   electricityRegion: ElectricityRegion | null
+  /** The month the financial year ends in (1-12); null until chosen (asked with the first IFRS report) */
+  financialYearEndMonth: number | null
 }
 
 export const companySettingsQueryOptions = (companyId: string) =>

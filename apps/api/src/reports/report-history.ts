@@ -1,22 +1,31 @@
 import { sql, type Database } from '@hub/db'
-import { esgReadyReportEdits, esgReadyReports, sedgReportEdits, sedgReports, users } from '@hub/db/schema'
+import {
+  esgReadyReportEdits,
+  esgReadyReports,
+  ifrsReportEdits,
+  ifrsReports,
+  sedgReportEdits,
+  sedgReports,
+  users,
+} from '@hub/db/schema'
 
 /*
-  What the reports (SEDG, ESG Ready) share: their edit history. Autosave sends
+  What the reports (SEDG, ESG Ready, IFRS) share: their edit history. Autosave sends
   a change a moment after someone stops typing, so instead of one history row
   per save, a person's saves within 15 minutes of each other are merged into
   one row ("Aisyah edited E2.1, E3.1 between 14:05 and 14:20"). The list is
   newest first, in keyset pages.
 
-  Both reports have the same table shapes, so these work on either pair
+  The reports have the same table shapes, so these work on any pair
   (plain SQL with the tables' names; the values are always parameters).
 */
 
 export type ReportTables =
   | { reports: typeof sedgReports; edits: typeof sedgReportEdits }
   | { reports: typeof esgReadyReports; edits: typeof esgReadyReportEdits }
+  | { reports: typeof ifrsReports; edits: typeof ifrsReportEdits }
 
-type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0]
+export type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0]
 
 const EDIT_MERGE_MINUTES = 15
 const HISTORY_PAGE = 20

@@ -167,12 +167,15 @@ export const companySettings = pgTable('company_settings', {
   baselineYear: smallint(),
   /** One of ELECTRICITY_REGIONS in @hub/shared/factors; null until chosen */
   electricityRegion: text(),
+  /** The month the financial year ends in (1-12; 12 = the calendar year); null until chosen. Reports keep their own dates. */
+  financialYearEndMonth: smallint(),
   updatedAt: timestamp({ withTimezone: true })
     .notNull()
     .defaultNow()
     .$onUpdate(() => new Date()),
 }, (table) => [
   check('company_settings_baseline_year_check', sql`${table.baselineYear} between 1990 and 2100`),
+  check('company_settings_financial_year_end_month_check', sql`${table.financialYearEndMonth} between 1 and 12`),
   check(
     'company_settings_electricity_region_check',
     sql`${table.electricityRegion} in ('peninsular', 'sabah', 'sarawak', 'uk', 'other')`,
