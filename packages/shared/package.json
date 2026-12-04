@@ -8,6 +8,7 @@
     "./emissions": "./src/emissions.ts",
     "./esg-ready": "./src/esg-ready.ts",
     "./factors": "./src/factors.ts",
+    "./ifrs": "./src/ifrs.ts",
     "./imports": "./src/imports.ts",
     "./permissions": "./src/permissions.ts",
     "./sedg": "./src/sedg.ts",
