@@ -1,5 +1,6 @@
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
+import { APIError } from 'better-auth/api'
 import { haveIBeenPwned, organization } from 'better-auth/plugins'
 import { createAccessControl } from 'better-auth/plugins/access'
 import { asc, eq, type Database } from '@hub/db'
@@ -13,6 +14,8 @@ import {
   resetPasswordMessage,
   verifyEmailMessage,
 } from '../email/templates'
+import { companyStorageKeys } from '../certifications/store'
+import type { FileStorage } from '../storage/types'
 import { CLIENT_IP_HEADER } from './client-ip'
 import { deleteUnverifiedAccount } from './unverified-accounts'
 
@@ -45,9 +48,11 @@ type AuthDeps = {
   checkBreachedPasswords: boolean
   /** Google OAuth client; undefined turns "Continue with Google" off. */
   google?: { clientId: string; clientSecret: string }
+  /** Where companies' documents are; deleting a company deletes them there too */
+  files?: FileStorage | null
 }
 
-export function createAuth({ db, mailer, appUrl, secret, checkBreachedPasswords, google }: AuthDeps) {
+export function createAuth({ db, mailer, appUrl, secret, checkBreachedPasswords, google, files = null }: AuthDeps) {
   const pageUrl = (path: string) => new URL(path, appUrl).href
 
   return betterAuth({
@@ -237,6 +242,24 @@ export function createAuth({ db, mailer, appUrl, secret, checkBreachedPasswords,
         cancelPendingInvitationsOnReInvite: true,
         // Only the invited address, once verified, can view or accept an invitation
         requireEmailVerificationOnInvitation: true,
+        organizationHooks: {
+          // The database deletes a company's rows with it, but its files are in
+          // file storage: delete them first. If storage fails, the company stays
+          // (try again), rather than leaving its documents behind for good.
+          beforeDeleteOrganization: async ({ organization: company }) => {
+            const keys = await companyStorageKeys(db, company.id)
+            if (keys.length === 0) return
+            try {
+              if (!files) throw new Error('file storage is off')
+              await files.delete(keys)
+            } catch (error) {
+              console.error(`Deleting company ${company.id}: its files could not be deleted (${(error as Error).message})`)
+              throw new APIError('SERVICE_UNAVAILABLE', {
+                message: "The company's documents couldn't be deleted just now, so the company wasn't deleted. Try again in a moment.",
+              })
+            }
+          },
+        },
         sendInvitationEmail: async ({ id, email, role, organization: company, inviter }) => {
           sendInBackground(
             mailer,
