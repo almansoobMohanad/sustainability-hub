@@ -6,6 +6,8 @@ import { createAuth } from './auth/auth'
 import { createSmtpMailer } from './email/mailer'
 import { databaseConfigProblem, databaseLabel, describeDatabase, readCaCertificate, unreachableHint } from './database-config'
 import { env, googleOAuth, loadedEnvFiles } from './env'
+import { createFileStorage, describeFiles } from './storage/config'
+import type { FileStorage } from './storage/types'
 import { describeLibraries } from './factors/library-log'
 import { checkSectorTemplates } from './factors/sector-templates'
 import { waitForDatabase } from './wait-for-database'
@@ -36,6 +38,13 @@ if (problem) {
 let ai: AiConfig
 try {
   ai = createAiConfig(env, { localDatabase: target.kind === 'local' })
+} catch (error) {
+  console.error(`Invalid API configuration: ${(error as Error).message}`)
+  process.exit(1)
+}
+let files: FileStorage | null
+try {
+  files = createFileStorage(env)
 } catch (error) {
   console.error(`Invalid API configuration: ${(error as Error).message}`)
   process.exit(1)
@@ -72,7 +81,9 @@ const auth = createAuth({
   secret: env.BETTER_AUTH_SECRET,
   checkBreachedPasswords: env.CHECK_BREACHED_PASSWORDS,
   google: googleOAuth,
+  files,
 })
+console.log(describeFiles(files, env))
 console.log(googleOAuth ? 'Google sign-in: on.' : 'Google sign-in: off (no GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).')
 console.log(describeAi(ai))
 
@@ -86,6 +97,7 @@ try {
     clientIpHeader: env.CLIENT_IP_HEADER,
     appFiles: env.APP_FILES_DIR ? { dir: env.APP_FILES_DIR, appUrl: env.APP_URL } : undefined,
     googleSignIn: Boolean(googleOAuth),
+    files,
   })
 } catch (error) {
   console.error(`Invalid API configuration: ${(error as Error).message}`)

@@ -69,6 +69,10 @@ const securityHeaders = Object.fromEntries(
 )
 
 const https = (process.env.APP_URL ?? 'https://').startsWith('https://')
+// Documents are uploaded straight to Supabase Storage: its address must be allowed when the app is BUILT
+// (the same rule as storage/config.ts: Supabase when SUPABASE_URL is set, unless FILE_STORAGE says otherwise)
+const fileStorage = process.env.FILE_STORAGE || (process.env.SUPABASE_URL ? 'supabase' : 'off')
+const uploadOrigin = fileStorage === 'supabase' && process.env.SUPABASE_URL ? new URL(process.env.SUPABASE_URL).origin : null
 const NOT_API = '(?!api(?:/|$))'
 writeJson(join(output, 'config.json'), {
   version: 3,
@@ -79,7 +83,7 @@ writeJson(join(output, 'config.json'), {
     // The app's pages: every address without a dot in it (no file name), and index.html itself
     {
       src: `^/${NOT_API}(?!assets/)(?:[^.]*|index\\.html)$`,
-      headers: { 'cache-control': 'no-cache', 'content-security-policy': appContentSecurityPolicy({ https }) },
+      headers: { 'cache-control': 'no-cache', 'content-security-policy': appContentSecurityPolicy({ https, uploadOrigin }) },
       continue: true,
     },
     // The API (its own headers, caching and JSON 404s). The function sees the original address.
@@ -93,7 +97,10 @@ writeJson(join(output, 'config.json'), {
   ],
 })
 
-console.log(`Vercel output written to ${output} (function region ${region}).`)
+console.log(
+  `Vercel output written to ${output} (function region ${region}` +
+    `${uploadOrigin ? `, uploads to ${uploadOrigin}` : ", no upload origin: set SUPABASE_URL when building if documents go to Supabase"}).`,
+)
 
 function writeJson(path: string, value: unknown) {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`)

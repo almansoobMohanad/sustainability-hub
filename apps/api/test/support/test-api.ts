@@ -1,10 +1,15 @@
 import { randomBytes, randomInt } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterAll, beforeAll, expect, inject } from 'vitest'
 import { createDb, sql } from '@hub/db'
 import type { AiConfig } from '../../src/ai/config'
 import { createApp } from '../../src/app'
 import { createAuth } from '../../src/auth/auth'
 import type { Email, Mailer } from '../../src/email/mailer'
+import { createDiskStorage } from '../../src/storage/disk'
+import type { FileStorage } from '../../src/storage/types'
 
 /*
   Test helpers: the real API (createApp + Better Auth) on the test database,
@@ -34,9 +39,20 @@ const NO_AI: AiConfig = {
   allowUntested: false,
 }
 
-/** Starts an API for one test file; closed automatically after the file's tests. */
-export function createTestApi({ ai = NO_AI }: { ai?: AiConfig } = {}) {
+const SECRET = 'test-secret-that-is-at-least-32-characters-long'
+
+/**
+ * Starts an API for one test file; closed automatically after the file's tests.
+ * Uploaded files go to a temporary folder (the real disk driver), unless a test
+ * file passes its own storage (or null: uploads off).
+ */
+export function createTestApi({ ai = NO_AI, files }: { ai?: AiConfig; files?: FileStorage | null } = {}) {
   const { db, pool } = createDb(inject('databaseUrl'))
+  let folder: string | null = null
+  if (files === undefined) {
+    folder = mkdtempSync(join(tmpdir(), 'hub-files-'))
+    files = createDiskStorage({ dir: folder, secret: SECRET })
+  }
   const emails: Email[] = []
   const mailer: Mailer = {
     async send(email) {
@@ -47,11 +63,15 @@ export function createTestApi({ ai = NO_AI }: { ai?: AiConfig } = {}) {
     db,
     mailer,
     appUrl: APP_URL,
-    secret: 'test-secret-that-is-at-least-32-characters-long',
+    secret: SECRET,
     checkBreachedPasswords: false,
+    files,
   })
-  const app = createApp({ db, auth, ai, trustedProxyHops: 0, googleSignIn: false, logRequests: false })
-  afterAll(() => pool.end())
+  const app = createApp({ db, auth, ai, files, trustedProxyHops: 0, googleSignIn: false, logRequests: false })
+  afterAll(async () => {
+    await pool.end()
+    if (folder) rmSync(folder, { recursive: true, force: true })
+  })
 
   /** The latest email to `to` whose subject matches (sending happens in the background: wait briefly). */
   async function emailTo(to: string, subject: RegExp) {
@@ -63,7 +83,7 @@ export function createTestApi({ ai = NO_AI }: { ai?: AiConfig } = {}) {
     throw new Error(`No email to ${to} with a subject like ${subject}. Sent: ${emails.map((e) => `${e.to}: ${e.subject}`).join('; ')}`)
   }
 
-  return { app, db, emails, emailTo }
+  return { app, db, emails, emailTo, files, folder }
 }
 
 export type TestApi = ReturnType<typeof createTestApi>

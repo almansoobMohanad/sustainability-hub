@@ -30,7 +30,9 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
  * by our own endpoints. "sources" = which emission sources the company tracks;
  * "reports" = the disclosure reports (SEDG), which Members can't see at all
  * (using AI to draft them needs it too); "ai" = turning AI on or off and the
- * company's own API key.
+ * company's own API key; "certifications" = the COSIRI assessments and their
+ * documents, which everyone in the company can see ('update' = add, change,
+ * archive; 'delete' = delete for good, files included).
  */
 export const statements = {
   organization: ['update', 'delete'],
@@ -40,6 +42,7 @@ export const statements = {
   sources: ['update'],
   reports: ['update'],
   ai: ['manage'],
+  certifications: ['update', 'delete'],
 } as const
 
 type Statements = typeof statements
@@ -55,11 +58,13 @@ export const rolePermissions = {
     sources: ['update'],
     reports: ['update'],
     ai: ['manage'],
+    certifications: ['update', 'delete'],
   },
   manager: {
     emissions: ['create', 'verify'],
     sources: ['update'],
     reports: ['update'],
+    certifications: ['update'],
   },
   member: {
     emissions: ['create'],

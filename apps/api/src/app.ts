@@ -11,6 +11,9 @@ import { SECURE_HEADERS } from './security-headers'
 import type { AiConfig } from './ai/config'
 import type { Auth } from './auth/auth'
 import { clientIp } from './auth/client-ip'
+import { certificationRoutes } from './routes/certifications'
+import { isDiskStorage } from './storage/config'
+import type { FileStorage } from './storage/types'
 import { aiRoutes } from './routes/ai'
 import { authOptionsRoutes } from './routes/auth-options'
 import { companyRoutes } from './routes/company'
@@ -52,6 +55,8 @@ type AppDeps = {
   appFiles?: { dir: string; appUrl: string }
   /** Whether "Continue with Google" is configured */
   googleSignIn: boolean
+  /** Where uploaded documents go (storage/config.ts); null = uploads off */
+  files: FileStorage | null
   /** Print one line per request (default true; the tests turn it off) */
   logRequests?: boolean
 }
@@ -75,6 +80,7 @@ export function createApp({
   clientIpHeader,
   appFiles,
   googleSignIn,
+  files,
   logRequests = true,
 }: AppDeps) {
   const root = new Hono()
@@ -95,6 +101,9 @@ export function createApp({
   app.route('/', ifrsRoutes({ db, auth, ai }))
   app.route('/', aiRoutes({ db, auth, ai }))
   app.route('/', summaryRoutes({ db, auth, ai }))
+  app.route('/', certificationRoutes({ db, auth, files }))
+  // Files in a folder: this server is also where they're uploaded to and downloaded from
+  if (isDiskStorage(files)) app.route('/', files.routes)
 
   // Authentication: everything under /api/auth is handled by Better Auth.
   // Auth requests are small; refuse big bodies before they're read.
@@ -120,7 +129,10 @@ export function createApp({
   if (appFiles) {
     serveAppFiles(root, {
       dir: appFiles.dir,
-      contentSecurityPolicy: appContentSecurityPolicy({ https: appFiles.appUrl.startsWith('https://') }),
+      contentSecurityPolicy: appContentSecurityPolicy({
+        https: appFiles.appUrl.startsWith('https://'),
+        uploadOrigin: files?.uploadOrigin ?? null,
+      }),
     })
   }
 

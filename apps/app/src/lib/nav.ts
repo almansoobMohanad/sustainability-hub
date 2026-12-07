@@ -1,5 +1,6 @@
 import type { LinkProps } from '@tanstack/react-router'
 import {
+  Award,
   BookOpenCheck,
   Building2,
   CirclePlus,
@@ -67,6 +68,8 @@ export const appNav: AppNavGroup[] = [
         icon: BookOpenCheck,
         permission: { resource: 'reports', action: 'update' },
       },
+      // Everyone: Members read and download the documents
+      { label: 'COSIRI', to: '/reports/cosiri', icon: Award },
     ],
   },
   {

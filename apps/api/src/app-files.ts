@@ -72,15 +72,19 @@ function cacheFor(value: string): MiddlewareHandler {
  * with fetch, so 'wasm-unsafe-eval' (compiling WebAssembly only; JavaScript
  * eval stays blocked) and data: for connect-src (reading an inline data: URL;
  * it can't send anything anywhere).
+ *
+ * `uploadOrigin`: where the browser sends uploaded documents, when that isn't
+ * this server (a Supabase project: https://<project>.supabase.co).
  */
-export function appContentSecurityPolicy({ https }: { https: boolean }) {
+export function appContentSecurityPolicy({ https, uploadOrigin = null }: { https: boolean; uploadOrigin?: string | null }) {
   return [
     "default-src 'self'",
     "script-src 'self' 'wasm-unsafe-eval'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https://*.googleusercontent.com",
     "font-src 'self' data:",
-    "connect-src 'self' data:",
+    // + file storage, when uploads go straight to it (Supabase Storage)
+    `connect-src 'self' data:${uploadOrigin ? ` ${uploadOrigin}` : ''}`,
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

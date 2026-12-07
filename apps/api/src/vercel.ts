@@ -8,6 +8,7 @@ import { createAuth } from './auth/auth'
 import { createSmtpMailer, keepAliveWhileSending } from './email/mailer'
 import { databaseConfigProblem, databaseLabel, describeDatabase, readCaCertificate } from './database-config'
 import { env, googleOAuth } from './env'
+import { createFileStorage, describeFiles } from './storage/config'
 
 /*
   The API as a Vercel function (the Docker image and `pnpm dev` use index.ts).
@@ -41,6 +42,10 @@ const { db, pool } = createDb(env.DATABASE_URL, {
 // Closes idle connections before Vercel freezes a quiet instance, so they don't pile up at the pooler
 attachDatabasePool(pool)
 
+// A folder can't work here (instances come and go): Supabase Storage or off
+const files = createFileStorage(env, { serverless: true })
+console.log(describeFiles(files, env))
+
 const mailer = keepAliveWhileSending(createSmtpMailer({ url: env.SMTP_URL, from: env.EMAIL_FROM }), waitUntil)
 const auth = createAuth({
   db,
@@ -49,6 +54,7 @@ const auth = createAuth({
   secret: env.BETTER_AUTH_SECRET,
   checkBreachedPasswords: env.CHECK_BREACHED_PASSWORDS,
   google: googleOAuth,
+  files,
 })
 
 const ai = createAiConfig(env, { localDatabase: target.kind === 'local' })
@@ -61,6 +67,7 @@ const app = createApp({
   trustedProxyHops: env.TRUST_PROXY_HOPS,
   clientIpHeader: env.CLIENT_IP_HEADER ?? 'x-real-ip',
   googleSignIn: Boolean(googleOAuth),
+  files,
 })
 
 // Vercel's Node.js launcher calls this with Node's request and response

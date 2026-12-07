@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./ai": "./src/ai.ts",
+    "./certifications": "./src/certifications.ts",
     "./emissions": "./src/emissions.ts",
     "./esg-ready": "./src/esg-ready.ts",
     "./factors": "./src/factors.ts",
