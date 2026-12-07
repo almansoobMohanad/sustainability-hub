@@ -16,3 +16,5 @@ export * from './reports'
 export * from './ai'
 // The written emissions summary (dashboard) and its history
 export * from './summaries'
+// COSIRI assessments (certifications), their documents (files in file storage) and history
+export * from './certifications'
