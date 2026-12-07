@@ -71,7 +71,13 @@ export function EmissionSourcesPage() {
     can(me.role, 'organization', 'update') &&
     (sources.data?.sources ?? []).some((source) => !source.own && source.category === 'UK electricity')
 
-  const years = library.data ? selectableYears(library.data.years.map((entry) => entry.year)) : [year]
+  const years = library.data
+    ? selectableYears(
+        library.data.years.map((entry) => entry.year),
+        new Date(),
+        sources.data?.firstOwnFactorYear ?? null,
+      )
+    : [year]
   const sector = settings.data?.sector ?? null
   const list = sources.data?.sources ?? []
 

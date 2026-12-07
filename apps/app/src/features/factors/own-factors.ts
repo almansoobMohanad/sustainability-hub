@@ -78,7 +78,9 @@ function useRefreshSources(companyId: string) {
 }
 
 export type ValueInput = { year: number; kgCo2ePerUnit: number; reference: string; notes: string | null }
-export type NewOwnSource = { scope: Scope; category: string; name: string; unit: string; value: ValueInput }
+/** More years with the same reference and notes, saved together with `value` */
+export type OtherYears = { year: number; kgCo2ePerUnit: number }[] | undefined
+export type NewOwnSource = { scope: Scope; category: string; name: string; unit: string; value: ValueInput; otherYears: OtherYears }
 
 export function useCreateOwnSource(companyId: string) {
   const refresh = useRefreshSources(companyId)
@@ -106,12 +108,15 @@ export function useDeleteOwnSource(companyId: string) {
   })
 }
 
-/** Adds the value of a unit and year, or replaces the one that is there */
+/** Adds the values of a unit (one or several years), or replaces the ones that are there */
 export function useSetOwnValue(companyId: string, sourceId: string) {
   const refresh = useRefreshSources(companyId)
   return useMutation({
-    mutationFn: (value: ValueInput & { unit: string }) =>
-      api<{ changed: boolean }>(`/company/sources/${sourceId}/factors`, { method: 'PUT', json: value }),
+    mutationFn: ({ value, otherYears, unit }: { value: ValueInput; otherYears?: OtherYears; unit: string }) =>
+      api<{ changed: boolean; saved: number }>(`/company/sources/${sourceId}/factors`, {
+        method: 'PUT',
+        json: { unit, ...value, otherYears },
+      }),
     onSettled: refresh,
   })
 }

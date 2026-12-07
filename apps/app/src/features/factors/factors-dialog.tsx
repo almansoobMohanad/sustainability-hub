@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@hub/ui/components/select'
 import { Skeleton } from '@hub/ui/components/skeleton'
 import { toast } from '@hub/ui/components/sonner'
+import { cn } from '@hub/ui/lib/utils'
 import { factorLabel, valueForYear, yearsCovered } from '@hub/shared/factors'
 import { InfoTip } from '@/components/info-tip'
 import { editedWhen } from '@/features/reports/time'
@@ -21,7 +22,7 @@ import {
   type SourceFactors,
 } from './own-factors'
 import type { CompanySource } from './queries'
-import { checkValue, emptyValue, type ValueErrors } from './value-draft'
+import { checkValue, emptyValue, splitValues, yearRow, type ValueDraft, type ValueErrors } from './value-draft'
 import { Field, ValueFields } from './value-fields'
 
 /*
@@ -120,7 +121,7 @@ function OwnValues({
           label: 'Undo',
           onClick: () =>
             void restore
-              .mutateAsync({ unit, year, kgCo2ePerUnit, reference, notes })
+              .mutateAsync({ unit, value: { year, kgCo2ePerUnit, reference, notes } })
               .then(() => toast.success(`The ${year} factor is back`))
               .catch((error: unknown) => toast.error(errorMessage(error))),
         },
@@ -217,6 +218,13 @@ function BuiltInValues({ data, defaultUnit }: { data: SourceFactors; defaultUnit
   const units = data.units
   const [unit, setUnit] = useState(defaultUnit && units.includes(defaultUnit) ? defaultUnit : units[0])
   const rows = data.builtIn.filter((value) => value.unit === unit)
+  // An own factor replaces the built-in ones from its year on (manager's feedback
+  // 2026-12-07: say which ones, so "Own 2021" on 2025 isn't a surprise)
+  const own = data.values.filter((value) => value.unit === unit)
+  const ownInUseFor = (year: number) =>
+    own
+      .filter((value) => value.year <= year)
+      .reduce<OwnValue | undefined>((best, value) => (!best || value.year > best.year ? value : best), undefined)
   return (
     <section aria-labelledby="built-in-heading">
       <div className="flex min-h-8 items-center justify-between gap-3">
@@ -239,14 +247,24 @@ function BuiltInValues({ data, defaultUnit }: { data: SourceFactors; defaultUnit
         ) : null}
       </div>
       <ul className="mt-2 divide-y rounded-xl border text-sm">
-        {rows.map((value) => (
-          <li key={value.year} className="flex items-baseline justify-between gap-3 px-4 py-2">
-            <span className="text-muted-foreground">{factorLabel(value.origin, value.year)}</span>
-            <span className="text-right tabular-nums">
-              {formatFactor(value.kgCo2ePerUnit)} <span className="text-muted-foreground">{perUnit(value.unit)}</span>
-            </span>
-          </li>
-        ))}
+        {rows.map((value) => {
+          const replacedBy = ownInUseFor(value.year)
+          return (
+            <li key={value.year} className="flex items-baseline justify-between gap-3 px-4 py-2">
+              <span className="min-w-0">
+                <span className="text-muted-foreground">{factorLabel(value.origin, value.year)}</span>
+                {replacedBy ? (
+                  <span className="block text-xs text-muted-foreground">
+                    Not used: your own {replacedBy.year} factor applies
+                  </span>
+                ) : null}
+              </span>
+              <span className={cn('text-right tabular-nums', replacedBy && 'text-muted-foreground line-through')}>
+                {formatFactor(value.kgCo2ePerUnit)} <span className="text-muted-foreground">{perUnit(value.unit)}</span>
+              </span>
+            </li>
+          )
+        })}
       </ul>
     </section>
   )
@@ -315,27 +333,17 @@ function ValueForm({
   const id = useId()
   const save = useSetOwnValue(companyId, data.source.id)
   const [unit, setUnit] = useState(initialUnit)
-  const [draft, setDraft] = useState(() =>
+  const [draft, setDraft] = useState<ValueDraft>(() =>
     editing
-      ? {
-          value: String(editing.kgCo2ePerUnit),
-          year: String(editing.year),
-          reference: editing.reference,
-          notes: editing.notes ?? '',
-        }
+      ? { rows: [yearRow(editing.year, String(editing.kgCo2ePerUnit))], reference: editing.reference, notes: editing.notes ?? '' }
       : // The page can show a later year than this one (a library published early); a value can't be set for it
         emptyValue(Math.min(year, new Date().getFullYear())),
   )
   const [errors, setErrors] = useState<ValueErrors>({})
   const [failure, setFailure] = useState<string | null>(null)
 
-  const builtIn = valueForYear(
-    data.builtIn.filter((value) => value.unit === unit),
-    Number(draft.year),
-  )
-  const replaced = editing
-    ? undefined
-    : data.values.find((value) => value.unit === unit && value.year === Number(draft.year))
+  const builtInFor = (forYear: number) => valueForYear(data.builtIn.filter((value) => value.unit === unit), forYear)
+  const ownFor = (forYear: number) => data.values.find((value) => value.unit === unit && value.year === forYear)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -344,10 +352,11 @@ function ValueForm({
     setFailure(null)
     if ('errors' in checked) return
     try {
-      const { changed } = await save.mutateAsync({ unit, ...checked.value })
+      const { changed, saved } = await save.mutateAsync({ unit, ...splitValues(checked.values) })
       if (changed) {
-        toast.success(`${checked.value.year} factor saved`, {
-          description: 'It is used for new entries. Existing entries keep the factor they were calculated with.',
+        const only = checked.values.length === 1 ? checked.values[0] : undefined
+        toast.success(only ? `${only.year} factor saved` : `${saved} ${saved === 1 ? 'factor' : 'factors'} saved`, {
+          description: 'Used for new entries. Existing entries keep the factor they were calculated with.',
         })
       }
       onDone()
@@ -359,9 +368,20 @@ function ValueForm({
   return (
     <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="-mx-4 grid min-h-0 flex-1 grid-cols-1 content-start gap-4 overflow-y-auto px-4 pb-1">
-        <h3 className="text-sm font-semibold">
-          {editing ? `Change the ${editing.year} factor` : data.source.own ? 'Add a factor' : 'Set your own factor'}
-        </h3>
+        <span className="flex items-center gap-1">
+          <h3 className="text-sm font-semibold">
+            {editing ? `Change the ${editing.year} factor` : data.source.own ? 'Add factors' : 'Set your own factors'}
+          </h3>
+          {editing ? null : (
+            <InfoTip label="How own factors are used">
+              <span>
+                Each factor is used from its year until the year of your next one
+                {data.source.own ? ', and the first one also for earlier years.' : '. In those years it replaces the built-in factor.'}
+              </span>
+              <span>Add a row per year, e.g. 2017 to 2021 from one supplier report.</span>
+            </InfoTip>
+          )}
+        </span>
         {data.units.length > 1 && !editing ? (
           <Field id={`${id}-unit`} label="Unit">
             <Select value={unit} onValueChange={setUnit}>
@@ -383,21 +403,23 @@ function ValueForm({
           onChange={setDraft}
           errors={errors}
           unit={unit}
-          builtIn={builtIn?.kgCo2ePerUnit ?? null}
+          builtInFor={(forYear) => builtInFor(forYear)?.kgCo2ePerUnit ?? null}
           fixedYear={Boolean(editing)}
-          comparison={
-            builtIn ? (
+          rowNote={(forYear) => {
+            const builtIn = builtInFor(forYear)
+            const replaced = editing ? undefined : ownFor(forYear)
+            if (!builtIn && !replaced) return null
+            return (
               <p className="text-xs text-muted-foreground tabular-nums">
-                Built-in for {draft.year}: {formatFactor(builtIn.kgCo2ePerUnit)} ({factorLabel(builtIn.origin, builtIn.year)})
+                {builtIn
+                  ? `Built-in for ${forYear}: ${formatFactor(builtIn.kgCo2ePerUnit)} (${factorLabel(builtIn.origin, builtIn.year)})`
+                  : null}
+                {builtIn && replaced ? ' · ' : null}
+                {replaced ? `Replaces your ${forYear} factor of ${formatFactor(replaced.kgCo2ePerUnit)}` : null}
               </p>
-            ) : null
-          }
+            )
+          }}
         />
-        {replaced ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            This replaces your {replaced.year} factor of {formatFactor(replaced.kgCo2ePerUnit)}.
-          </p>
-        ) : null}
         {failure ? (
           <p role="alert" className="text-sm text-destructive">
             {failure}
@@ -409,7 +431,7 @@ function ValueForm({
           Back
         </Button>
         <Button type="submit" className="rounded-full" disabled={save.isPending}>
-          {save.isPending ? 'Saving...' : 'Save factor'}
+          {save.isPending ? 'Saving...' : draft.rows.length > 1 ? `Save ${draft.rows.length} factors` : 'Save factor'}
         </Button>
       </DialogFooter>
     </form>

@@ -1,6 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi'
-import { and, asc, eq, inArray, type Database } from '@hub/db'
-import { companySettings, companySources, emissionSources } from '@hub/db/schema'
+import { and, asc, eq, inArray, sql, type Database } from '@hub/db'
+import { companyFactors, companySettings, companySources, emissionSources } from '@hub/db/schema'
 import { ELECTRICITY_REGIONS, isElectricityRegion } from '@hub/shared/factors'
 import { can } from '@hub/shared/permissions'
 import { SECTORS, isSector } from '@hub/shared/sectors'
@@ -118,7 +118,14 @@ const listSourcesRoute = createRoute({
     200: {
       description: 'Scope 1, 2, 3, each in the library order',
       content: {
-        'application/json': { schema: z.object({ year: z.number().int(), sources: z.array(CompanySourceSchema) }) },
+        'application/json': {
+          schema: z.object({
+            year: z.number().int(),
+            sources: z.array(CompanySourceSchema),
+            /** The earliest year of the company's own factors (null: none), so the app's year menu reaches it */
+            firstOwnFactorYear: z.number().int().nullable(),
+          }),
+        },
       },
     },
     400: errorResponse('Invalid query'),
@@ -221,13 +228,26 @@ export function companyRoutes({ db, auth }: { db: Database; auth: Auth }) {
       .innerJoin(emissionSources, eq(emissionSources.id, companySources.sourceId))
       .where(eq(companySources.organizationId, c.var.company.id))
       .orderBy(asc(emissionSources.scope), asc(emissionSources.sortOrder), asc(emissionSources.name))
-    const factors = await factorValuesFor(
-      db,
-      c.var.company.id,
-      rows.map((row) => row.id),
-      year,
+    const [factors, [first]] = await Promise.all([
+      factorValuesFor(
+        db,
+        c.var.company.id,
+        rows.map((row) => row.id),
+        year,
+      ),
+      db
+        .select({ year: sql<number | null>`min(${companyFactors.year})` })
+        .from(companyFactors)
+        .where(eq(companyFactors.organizationId, c.var.company.id)),
+    ])
+    return c.json(
+      {
+        year,
+        sources: rows.map((row) => ({ ...row, factors: factors.get(row.id) ?? [] })),
+        firstOwnFactorYear: first?.year ?? null,
+      },
+      200,
     )
-    return c.json({ year, sources: rows.map((row) => ({ ...row, factors: factors.get(row.id) ?? [] })) }, 200)
   })
 
   app.openapi(addSourcesRoute, async (c) => {

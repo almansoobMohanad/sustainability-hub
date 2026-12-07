@@ -122,13 +122,14 @@ const nameTaken = refuse(
 )
 
 export type OwnValue = { year: number; kgCo2ePerUnit: number; reference: string; notes: string | null }
-export type NewOwnSource = { scope: number; category: string; name: string; unit: string; value: OwnValue }
+/** A new own source with its first factor, or its first few years of factors (different years) */
+export type NewOwnSource = { scope: number; category: string; name: string; unit: string; values: OwnValue[] }
 
 export async function createOwnSource(
   db: Database,
   { companyId, actorId, source, maxTracked }: { companyId: string; actorId: string; source: NewOwnSource; maxTracked: number },
 ): Promise<{ id: string } | Refusal> {
-  const { value, ...fields } = source
+  const { values, ...fields } = source
   return db.transaction(async (tx) => {
     await lockCompanyFactors(tx, companyId)
     const [[own], [tracked]] = [
@@ -173,11 +174,10 @@ export async function createOwnSource(
       .values({ organizationId: companyId, sourceId: id, defaultUnit: fields.unit, addedBy: actorId })
     await tx
       .insert(companyFactors)
-      .values({ organizationId: companyId, sourceId: id, unit: fields.unit, ...value, updatedBy: actorId })
-    const { year, ...to } = value
+      .values(values.map((value) => ({ organizationId: companyId, sourceId: id, unit: fields.unit, ...value, updatedBy: actorId })))
     await addEvents(tx, { companyId, actorId, sourceId: id }, [
       { action: 'source_added', details: { source: sourceLabel(fields), scope: fields.scope, unit: fields.unit } },
-      { action: 'factor_added', details: { unit: fields.unit, year, to } },
+      ...byYear(values).map(({ year, ...to }) => ({ action: 'factor_added', details: { unit: fields.unit, year, to } })),
     ])
     return { id }
   })
@@ -320,11 +320,17 @@ export async function sourceFactors(db: Database, companyId: string, sourceId: s
   }
 }
 
-/** Adds an own value for a unit and year, or replaces the one that is there */
-export async function setOwnValue(
+/** Oldest year first (history reads in that order) */
+const byYear = (values: OwnValue[]) => [...values].sort((a, b) => a.year - b.year)
+
+/**
+ * Adds own values for a unit (one or several years), or replaces the ones that
+ * are there for the same years. All or nothing, in one transaction.
+ */
+export async function setOwnValues(
   db: Database,
-  { companyId, actorId, sourceId, unit, value }: { companyId: string; actorId: string; sourceId: string; unit: string; value: OwnValue },
-): Promise<{ changed: boolean } | Refusal> {
+  { companyId, actorId, sourceId, unit, values }: { companyId: string; actorId: string; sourceId: string; unit: string; values: OwnValue[] },
+): Promise<{ changed: boolean; saved: number } | Refusal> {
   return db.transaction(async (tx) => {
     await lockCompanyFactors(tx, companyId)
     const source = await findSource(tx, companyId, sourceId)
@@ -358,34 +364,51 @@ export async function setOwnValue(
       )
     }
 
-    const current = existing.find((row) => row.unit === unit && row.year === value.year)
-    const { year, ...to } = value
-    if (!current) {
-      if (existing.length >= OWN_FACTOR_LIMITS.valuesPerSource) {
-        return refuse(
-          400,
-          'too_many_values',
-          `A source can have up to ${OWN_FACTOR_LIMITS.valuesPerSource} factors of your own. Remove some first.`,
-        )
+    const added: OwnValue[] = []
+    const changed: { id: string; from: Omit<OwnValue, 'year'>; value: OwnValue }[] = []
+    for (const value of values) {
+      const current = existing.find((row) => row.unit === unit && row.year === value.year)
+      if (!current) {
+        added.push(value)
+        continue
       }
-      await tx
-        .insert(companyFactors)
-        .values({ organizationId: companyId, sourceId, unit, ...value, updatedBy: actorId })
-      await addEvents(tx, { companyId, actorId, sourceId }, [{ action: 'factor_added', details: { unit, year, to } }])
-      return { changed: true }
+      const from = { kgCo2ePerUnit: current.kgCo2ePerUnit, reference: current.reference, notes: current.notes }
+      // Saving without a change isn't a change
+      const same = from.kgCo2ePerUnit === value.kgCo2ePerUnit && from.reference === value.reference && from.notes === value.notes
+      if (!same) changed.push({ id: current.id, from, value })
+    }
+    if (existing.length + added.length > OWN_FACTOR_LIMITS.valuesPerSource) {
+      return refuse(
+        400,
+        'too_many_values',
+        `A source can have up to ${OWN_FACTOR_LIMITS.valuesPerSource} factors of your own. Remove some first.`,
+      )
     }
 
-    const from = { kgCo2ePerUnit: current.kgCo2ePerUnit, reference: current.reference, notes: current.notes }
-    const same = from.kgCo2ePerUnit === to.kgCo2ePerUnit && from.reference === to.reference && from.notes === to.notes
-    if (same) return { changed: false } // saving without a change isn't a change
-    await tx
-      .update(companyFactors)
-      .set({ ...to, updatedBy: actorId, updatedAt: new Date() })
-      .where(eq(companyFactors.id, current.id))
-    await addEvents(tx, { companyId, actorId, sourceId }, [
-      { action: 'factor_changed', details: { unit, year, from, to } },
-    ])
-    return { changed: true }
+    if (added.length > 0) {
+      await tx
+        .insert(companyFactors)
+        .values(added.map((value) => ({ organizationId: companyId, sourceId, unit, ...value, updatedBy: actorId })))
+    }
+    // At most a few dozen (OWN_FACTOR_LIMITS.yearsAtOnce), each its own row
+    for (const { id, value } of changed) {
+      await tx
+        .update(companyFactors)
+        .set({ kgCo2ePerUnit: value.kgCo2ePerUnit, reference: value.reference, notes: value.notes, updatedBy: actorId, updatedAt: new Date() })
+        .where(eq(companyFactors.id, id))
+    }
+    const events = [
+      ...added.map(({ year, ...to }) => ({ year, action: 'factor_added', details: { unit, year, to } as EventDetails })),
+      ...changed.map(({ from, value: { year, ...to } }) => ({
+        year,
+        action: 'factor_changed',
+        details: { unit, year, from, to } as EventDetails,
+      })),
+    ].sort((a, b) => a.year - b.year)
+    if (events.length > 0) {
+      await addEvents(tx, { companyId, actorId, sourceId }, events.map(({ action, details }) => ({ action, details })))
+    }
+    return { changed: events.length > 0, saved: events.length }
   })
 }
 
