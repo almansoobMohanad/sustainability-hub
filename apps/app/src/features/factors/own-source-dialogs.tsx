@@ -111,7 +111,7 @@ export function NewSourceDialog({ companyId, onClose }: { companyId: string; onC
       <DialogContent className="max-h-[92svh] overflow-y-auto sm:max-w-xl">
         <form onSubmit={submit} noValidate className="grid min-w-0 grid-cols-1 gap-4">
           <DialogHeader>
-            <DialogTitle>New source</DialogTitle>
+            <DialogTitle>Create own source</DialogTitle>
             <DialogDescription>
               For something the built-in library doesn&apos;t have. Its scope and unit can&apos;t be changed later.
             </DialogDescription>
@@ -185,7 +185,7 @@ export function NewSourceDialog({ companyId, onClose }: { companyId: string; onC
               Cancel
             </Button>
             <Button type="submit" className="rounded-full" disabled={create.isPending}>
-              {create.isPending ? 'Adding...' : 'Add source'}
+              {create.isPending ? 'Creating...' : 'Create source'}
             </Button>
           </DialogFooter>
         </form>

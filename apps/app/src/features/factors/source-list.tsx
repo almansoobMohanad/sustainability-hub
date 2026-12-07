@@ -9,7 +9,7 @@ import type { EmissionSource, FactorValue, Scope } from './queries'
 /*
   Emission sources as a list: name, category, units, and (when known) the
   factor for the chosen year. Used on the Emission sources page and in the
-  "Add sources" dialog; the caller supplies the action (remove / add).
+  "Add built-in sources" dialog; the caller supplies the action (remove / add).
 */
 
 type ListedSource = EmissionSource & { factors?: FactorValue[]; defaultUnit?: string | null }
@@ -93,7 +93,7 @@ export function SourcesByScope<T extends ListedSource>({
                 {inScope.length} {inScope.length === 1 ? 'source' : 'sources'}
               </span>
             </h3>
-            {/* Rows get the container's side padding here (the Add sources dialog lists them unpadded) */}
+            {/* Rows get the container's side padding here (the Add built-in sources dialog lists them unpadded) */}
             <ul className="divide-y border-t [&>li]:px-4">{inScope.map(renderRow)}</ul>
           </section>
         )

@@ -11,16 +11,17 @@ const NAME = 'Welding gas'
 
 test('add an own source and factor, use it, archive and restore it', async ({ page }) => {
   await page.goto('/settings/sources')
-  await page.getByRole('button', { name: 'New source' }).click()
+  await page.getByRole('button', { name: 'Create own source' }).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByRole('button', { name: 'Add source' }).click()
+  await expect(dialog.getByRole('heading', { name: 'Create own source' })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Create source' }).click()
   await expect(dialog.getByText('Enter a name')).toBeVisible() // nothing is sent until it's complete
   await dialog.getByLabel('Name').fill(NAME)
   await dialog.getByLabel('Category').fill('Process gases')
   await dialog.getByLabel('Unit').fill('kg')
   await dialog.getByLabel('Factor', { exact: true }).fill('2')
   await dialog.getByLabel('Reference').fill('Supplier certificate A')
-  await dialog.getByRole('button', { name: 'Add source' }).click()
+  await dialog.getByRole('button', { name: 'Create source' }).click()
   await expect(toast(page, `Added ${NAME}`)).toBeVisible()
 
   const row = page.locator('main li').filter({ hasText: NAME })

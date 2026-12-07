@@ -21,7 +21,7 @@ import {
 import { SourceRow } from './source-list'
 
 /*
-  "Add sources": the sources suggested for the company's sector that it
+  "Add built-in sources": the sources suggested for the company's sector that it
   doesn't track yet, then the library: search by words, filter by scope and
   category. All filtering happens on the server; results arrive 30 at a time
   and the next 30 load when the list is scrolled to its end (or with the
@@ -158,7 +158,7 @@ export function AddSourcesDialog({
     >
       <DialogContent className="flex max-h-[85svh] flex-col gap-4 sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Add emission sources</DialogTitle>
+          <DialogTitle>Add built-in sources</DialogTitle>
           <DialogDescription>
             Factors shown for {year}. Each source can be measured in any of its units when entering data.
           </DialogDescription>
@@ -276,7 +276,7 @@ export function AddSourcesDialog({
                     onCreateOwn()
                   }}
                 >
-                  New source
+                  Create own source
                 </Button>
               </div>
             ) : (
