@@ -58,7 +58,7 @@ export function CompanySettingsPage() {
           <PageSection
             id="settings-sector"
             title="Sector"
-            info="Used to suggest emission sources. Changing it doesn't change the sources you track; the Add sources dialog on Emission sources then suggests the new sector's sources."
+            info="Used to suggest emission sources. Changing it doesn't change the sources you track; the Add built-in sources dialog on Emission sources then suggests the new sector's sources."
           >
             <SectorSetting companyId={company.id} canEdit={canEdit} />
           </PageSection>
@@ -168,7 +168,7 @@ function NameSetting({ companyId, name, canEdit }: { companyId: string; name: st
 /*
   The company's sector. It chose the starting template of emission sources;
   changing it later doesn't change the sources (that would silently remove
-  things people track), but the Add sources dialog then suggests the new
+  things people track), but the Add built-in sources dialog then suggests the new
   sector's sources.
 */
 function SectorSetting({ companyId, canEdit }: { companyId: string; canEdit: boolean }) {

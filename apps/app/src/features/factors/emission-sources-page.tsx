@@ -152,7 +152,7 @@ export function EmissionSourcesPage() {
               <span>
                 The factor shown is the one for the chosen reporting year.
                 {canManage
-                  ? " Use a source's menu to see its other years or set your own factor. New source adds something the built-in library doesn't have."
+                  ? " Use a source's menu to see its other years or set your own factor. Add built-in sources picks from the built-in factor library; Create own source is for something it doesn't have, with your own factor."
                   : " Open a source's factors to see its other years."}
               </span>
             </>
@@ -174,11 +174,11 @@ export function EmissionSourcesPage() {
               {canManage ? (
                 <>
                   <Button variant="outline" className="h-9 rounded-full px-3 sm:px-4" onClick={() => setDialog({ kind: 'new' })}>
-                    New source
+                    Create own source
                   </Button>
                   <Button className="h-9 rounded-full px-3 sm:px-4" onClick={() => setDialog({ kind: 'add' })}>
                     <Plus aria-hidden />
-                    Add sources
+                    Add built-in sources
                   </Button>
                 </>
               ) : null}
@@ -235,7 +235,7 @@ export function EmissionSourcesPage() {
               {canManage ? (
                 <Button className="mt-1 rounded-full" onClick={() => setDialog({ kind: 'add' })}>
                   <Plus aria-hidden />
-                  Add sources
+                  Add built-in sources
                 </Button>
               ) : null}
             </div>
