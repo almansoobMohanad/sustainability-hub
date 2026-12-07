@@ -137,6 +137,21 @@ const EnvSchema = z.object({
   AI_KEYS_SECRET_PREVIOUS: z.string().trim().optional().transform((value) => value || undefined),
   /** Offer models nobody has compared yet (`tested: null` in ai/models.ts). Default: only in development */
   AI_ALLOW_UNTESTED_MODELS: z.stringbool().default(!isProduction),
+
+  /*
+    File uploads (COSIRI certificates and reports; storage/config.ts). Unset:
+    Supabase when SUPABASE_URL is set, else a folder in development, else off.
+  */
+  /** disk | supabase | off */
+  FILE_STORAGE: z.enum(['disk', 'supabase', 'off']).optional().or(z.literal('').transform(() => undefined)),
+  /** disk: the folder (relative to apps/api); development default .files */
+  FILES_DIR: z.string().trim().optional().transform((value) => value || undefined),
+  /** supabase: https://<project>.supabase.co (also needed when the app is BUILT, for its CSP) */
+  SUPABASE_URL: z.url().optional().or(z.literal('').transform(() => undefined)),
+  /** supabase: the project's secret key (sb_secret_...) or legacy service_role key. Server only, never in the app */
+  SUPABASE_SECRET_KEY: z.string().trim().optional().transform((value) => value || undefined),
+  /** supabase: a PRIVATE bucket */
+  FILES_BUCKET: z.string().trim().optional().transform((value) => value || 'company-files'),
 }).refine((value) => Boolean(value.GOOGLE_CLIENT_ID) === Boolean(value.GOOGLE_CLIENT_SECRET), {
   message: 'set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither',
   path: ['GOOGLE_CLIENT_SECRET'],

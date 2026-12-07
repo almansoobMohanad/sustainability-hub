@@ -50,3 +50,6 @@ AGENTS.md
 *.swp
 .DS_Store
 Thumbs.db
+
+# Uploaded files in development (FILE_STORAGE=disk, apps/api/.files)
+apps/api/.files/
