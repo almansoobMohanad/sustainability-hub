@@ -21,6 +21,7 @@ import { Route as AuthSignInRouteImport } from './routes/_auth/sign-in'
 import { Route as AuthSignUpRouteImport } from './routes/_auth/sign-up'
 import { Route as AppEmissionsIndexRouteImport } from './routes/_app/emissions/index'
 import { Route as AppEmissionsNewRouteImport } from './routes/_app/emissions/new'
+import { Route as AppReportsCosiriRouteImport } from './routes/_app/reports/cosiri'
 import { Route as AppReportsEsgReadyRouteImport } from './routes/_app/reports/esg-ready'
 import { Route as AppReportsSedgRouteImport } from './routes/_app/reports/sedg'
 import { Route as AppSettingsCompanyRouteImport } from './routes/_app/settings/company'
@@ -88,6 +89,11 @@ const AppEmissionsNewRoute = AppEmissionsNewRouteImport.update({
   path: '/emissions/new',
   getParentRoute: () => AppRoute,
 } as any)
+const AppReportsCosiriRoute = AppReportsCosiriRouteImport.update({
+  id: '/reports/cosiri',
+  path: '/reports/cosiri',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppReportsEsgReadyRoute = AppReportsEsgReadyRouteImport.update({
   id: '/reports/esg-ready',
   path: '/reports/esg-ready',
@@ -140,6 +146,7 @@ export interface FileRoutesByFullPath {
   '/sign-in': typeof AuthSignInRoute
   '/sign-up': typeof AuthSignUpRoute
   '/emissions/new': typeof AppEmissionsNewRoute
+  '/reports/cosiri': typeof AppReportsCosiriRoute
   '/reports/esg-ready': typeof AppReportsEsgReadyRoute
   '/reports/sedg': typeof AppReportsSedgRoute
   '/settings/company': typeof AppSettingsCompanyRoute
@@ -160,6 +167,7 @@ export interface FileRoutesByTo {
   '/sign-in': typeof AuthSignInRoute
   '/sign-up': typeof AuthSignUpRoute
   '/emissions/new': typeof AppEmissionsNewRoute
+  '/reports/cosiri': typeof AppReportsCosiriRoute
   '/reports/esg-ready': typeof AppReportsEsgReadyRoute
   '/reports/sedg': typeof AppReportsSedgRoute
   '/settings/company': typeof AppSettingsCompanyRoute
@@ -183,6 +191,7 @@ export interface FileRoutesById {
   '/_auth/sign-up': typeof AuthSignUpRoute
   '/_app/': typeof AppIndexRoute
   '/_app/emissions/new': typeof AppEmissionsNewRoute
+  '/_app/reports/cosiri': typeof AppReportsCosiriRoute
   '/_app/reports/esg-ready': typeof AppReportsEsgReadyRoute
   '/_app/reports/sedg': typeof AppReportsSedgRoute
   '/_app/settings/company': typeof AppSettingsCompanyRoute
@@ -205,6 +214,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/emissions/new'
+    | '/reports/cosiri'
     | '/reports/esg-ready'
     | '/reports/sedg'
     | '/settings/company'
@@ -225,6 +235,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/emissions/new'
+    | '/reports/cosiri'
     | '/reports/esg-ready'
     | '/reports/sedg'
     | '/settings/company'
@@ -247,6 +258,7 @@ export interface FileRouteTypes {
     | '/_auth/sign-up'
     | '/_app/'
     | '/_app/emissions/new'
+    | '/_app/reports/cosiri'
     | '/_app/reports/esg-ready'
     | '/_app/reports/sedg'
     | '/_app/settings/company'
@@ -349,6 +361,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppEmissionsNewRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/reports/cosiri': {
+      id: '/_app/reports/cosiri'
+      path: '/reports/cosiri'
+      fullPath: '/reports/cosiri'
+      preLoaderRoute: typeof AppReportsCosiriRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/reports/esg-ready': {
       id: '/_app/reports/esg-ready'
       path: '/reports/esg-ready'
@@ -411,6 +430,7 @@ declare module '@tanstack/react-router' {
 interface AppRouteChildren {
   AppIndexRoute: typeof AppIndexRoute
   AppEmissionsNewRoute: typeof AppEmissionsNewRoute
+  AppReportsCosiriRoute: typeof AppReportsCosiriRoute
   AppReportsEsgReadyRoute: typeof AppReportsEsgReadyRoute
   AppReportsSedgRoute: typeof AppReportsSedgRoute
   AppSettingsCompanyRoute: typeof AppSettingsCompanyRoute
@@ -424,6 +444,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppIndexRoute: AppIndexRoute,
   AppEmissionsNewRoute: AppEmissionsNewRoute,
+  AppReportsCosiriRoute: AppReportsCosiriRoute,
   AppReportsEsgReadyRoute: AppReportsEsgReadyRoute,
   AppReportsSedgRoute: AppReportsSedgRoute,
   AppSettingsCompanyRoute: AppSettingsCompanyRoute,
