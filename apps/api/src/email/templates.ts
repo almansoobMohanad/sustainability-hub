@@ -163,13 +163,15 @@ export function resetPasswordMessage(user: User, url: string): Email {
   })
 }
 
-export function passwordChangedMessage(user: User, signInUrl: string): Email {
+export function passwordChangedMessage(user: User, signInUrl: string, signedOut: 'everywhere' | 'other-devices' = 'everywhere'): Email {
   return compose({
     to: user.email,
     subject: `Your ${PRODUCT} password was changed`,
     greetingName: firstName(user.name),
     paragraphs: [
-      'The password for your account was just changed, and you were signed out on all devices.',
+      signedOut === 'everywhere'
+        ? 'The password for your account was just changed, and you were signed out on all devices.'
+        : 'The password for your account was just changed, and your other devices were signed out.',
       "If this wasn't you, reset your password straight away from the sign-in page.",
     ],
     action: { label: 'Go to sign in', url: signInUrl },
