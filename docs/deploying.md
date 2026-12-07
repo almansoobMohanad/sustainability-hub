@@ -80,6 +80,36 @@ pnpm ai:admin:supabase grant <company id> default
 pnpm ai:admin:supabase limit 20                # the most our AI may cost a month, for everyone
 ```
 
+## File uploads (COSIRI documents)
+
+Companies upload their COSIRI certificates and reports. On the live site the files go
+to a **private** Supabase Storage bucket: the browser sends each file straight to
+Supabase with a short-lived upload address, and the API checks it afterwards. Nobody
+can read a file without a short-lived address that the API gives only to people in
+the company. Without these settings the page works, but nothing can be uploaded.
+
+1. Supabase > the project > **Storage > New bucket**: name `company-files`, **Public
+   bucket off**. In the bucket's settings: **Restrict file upload size** to 20 MB and
+   **Allowed MIME types** `application/pdf, image/png, image/jpeg`. Add no policies:
+   only our API (with the secret key) may touch it.
+2. Vercel > the project > **Settings > Environment Variables**, environment Production:
+
+   | Name | Value |
+   |---|---|
+   | `SUPABASE_URL` | `https://<project ref>.supabase.co` (the project's **Connect** dialog, or **Project Settings > Data API**) |
+   | `SUPABASE_SECRET_KEY` | Supabase > **Project Settings > API Keys > Secret keys** (`sb_secret_...`; the legacy `service_role` key also works). Server only: never in the app, never in git. |
+   | `FILES_BUCKET` | Only if the bucket isn't called `company-files`. |
+
+3. GitHub > **Settings > Secrets and variables > Actions > Variables**: `SUPABASE_URL`,
+   the same address. The app is built in GitHub, and its security policy must allow the
+   browser to send files there; without it, uploads fail in the browser.
+
+Then deploy (or redeploy). Check once: add an assessment with a small PDF, open it and
+download it. The free plan has 1 GB of storage in total; each company may use 200 MB.
+
+Docker: set `FILE_STORAGE=disk` and `FILES_DIR` to a folder on a volume (so the files
+survive a new container), or the Supabase settings above.
+
 ## If the live site is broken anyway
 
 Vercel > the project > **Deployments** > the previous production deployment >
