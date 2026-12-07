@@ -27,21 +27,25 @@ export function DraftAllDialog({
   companyId,
   report,
   provider,
-  sections,
+  ready,
+  unanswered,
   beforeStart,
   onClose,
 }: {
   companyId: string
   report: IfrsReport
   provider: AiProviderId
-  /** From sectionsToDraft (queries.ts), when the dialog opened */
-  sections: IfrsSection[]
+  /** From sectionsToDraft (queries.ts): the empty sections it writes, and those with no answer yet (left out) */
+  ready: IfrsSection[]
+  unanswered: IfrsSection[]
   /** Sends the answers waiting in the autosave */
   beforeStart: () => Promise<void>
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
-  const [steps, setSteps] = useState<Step[]>(() => sections.map((section) => ({ section, state: 'waiting' })))
+  // Both as they were when the dialog opened: drafting changes the report while it's open
+  const [steps, setSteps] = useState<Step[]>(() => ready.map((section) => ({ section, state: 'waiting' })))
+  const [leftOut] = useState(unanswered)
   const [running, setRunning] = useState(false)
   const [stopped, setStopped] = useState<string | null>(null)
   const stop = useRef(false)
@@ -98,9 +102,11 @@ export function DraftAllDialog({
         <DialogHeader>
           <DialogTitle>Draft empty sections with AI</DialogTitle>
           <DialogDescription>
-            {steps.length === 0
-              ? 'Every section with an answer already has text or a waiting draft.'
-              : `Each section's answers are sent to ${name}, one section at a time. You check and approve every text.`}
+            {steps.length > 0
+              ? `Each section's answers are sent to ${name}, one section at a time. You check and approve every text.`
+              : leftOut.length > 0
+                ? "None of the empty sections has an answer yet. The AI writes only from your answers, so answer a section's questions first."
+                : 'Every section already has text or a new draft waiting to be checked.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -117,6 +123,12 @@ export function DraftAllDialog({
               </li>
             ))}
           </ol>
+        ) : null}
+
+        {steps.length > 0 && leftOut.length > 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Left out until they have an answer: {leftOut.map((section) => section.title).join(', ')}.
+          </p>
         ) : null}
 
         {stopped ? (

@@ -287,13 +287,19 @@ export function runAiAction(year: number, action: AiAction) {
   return api<IfrsReport>(`${url}/decline`, { method: 'POST' })
 }
 
-/** The sections "Draft empty sections" would write now: no text, no waiting draft, something to write from */
+/**
+ * The empty sections (no text, no waiting draft), split into those "Draft empty
+ * sections" would write now and those with nothing to write from yet (no answer;
+ * the greenhouse gas section also counts with verified entries alone)
+ */
 export function sectionsToDraft(report: IfrsReport, sections: IfrsSection[], answers: IfrsAnswers) {
-  return sections.filter((section) => {
+  const empty = sections.filter((section) => {
     const row = sectionRow(report, section.id)
-    if (row.text.trim() !== '' || row.aiDraft?.waiting) return false
-    return hasAnswers(section, { setup: report, answers }) || (section.id === 'emissions' && report.figures.verified > 0)
+    return row.text.trim() === '' && !row.aiDraft?.waiting
   })
+  const canDraft = (section: IfrsSection) =>
+    hasAnswers(section, { setup: report, answers }) || (section.id === 'emissions' && report.figures.verified > 0)
+  return { ready: empty.filter(canDraft), unanswered: empty.filter((section) => !canDraft(section)) }
 }
 
 export function setReport(queryClient: QueryClient, companyId: string, report: IfrsReport) {

@@ -248,7 +248,7 @@ function Workspace({ report, companyId, sectionId }: { report: IfrsReport; compa
           companyId={companyId}
           report={report}
           provider={report.aiProvider}
-          sections={sectionsToDraft(report, sections, answers)}
+          {...sectionsToDraft(report, sections, answers)}
           beforeStart={autosave.flush}
           onClose={() => setDialog(null)}
         />
