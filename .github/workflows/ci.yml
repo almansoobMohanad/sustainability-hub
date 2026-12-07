@@ -145,6 +145,8 @@ jobs:
             --env BETTER_AUTH_SECRET=ci-only-secret-not-used-anywhere-else-0123456789 \
             --env SMTP_URL=smtp://127.0.0.1:1025 \
             --env CHECK_BREACHED_PASSWORDS=false \
+            --env FILE_STORAGE=disk \
+            --env FILES_DIR=/tmp/hub-files \
             sustainability-hub:ci
 
       - name: Smoke test
@@ -190,6 +192,8 @@ jobs:
     # one is and where to find it: docs/deploying.md
     env:
       APP_URL: ${{ vars.APP_URL }}
+      # Optional: documents are uploaded straight to this Supabase project (allowed in the CSP at build time)
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
