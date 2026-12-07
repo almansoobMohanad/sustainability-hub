@@ -11,8 +11,9 @@ import {
   factorHistory,
   removeOwnValue,
   renameOwnSource,
-  setOwnValue,
+  setOwnValues,
   sourceFactors,
+  type OwnValue,
   type Refusal,
 } from '../factors/own-factors'
 import { errorResponse, forbidden } from './common'
@@ -66,6 +67,25 @@ const ValueSchema = z.object({
     .nullish()
     .transform((value) => (value ? value : null)),
 })
+
+/**
+ * More years with the same reference and notes as `value` (e.g. a supplier's
+ * report with several years): saved together, in one go. The years must all
+ * be different.
+ */
+const OtherYearsSchema = z
+  .array(ValueSchema.pick({ year: true, kgCo2ePerUnit: true }))
+  .max(LIMITS.yearsAtOnce - 1)
+  .optional()
+  .openapi({ example: [{ year: 2024, kgCo2ePerUnit: 0.71 }] })
+
+/** `value` and `otherYears` as a list of values; null when a year is there twice */
+function valuesOf({ value, otherYears = [] }: { value: OwnValue; otherYears?: { year: number; kgCo2ePerUnit: number }[] }) {
+  const values = [value, ...otherYears.map((other) => ({ ...other, reference: value.reference, notes: value.notes }))]
+  return new Set(values.map((one) => one.year)).size === values.length ? values : null
+}
+
+const sameYearTwice = { error: { code: 'invalid_request', message: 'Each year can have only one factor here. Remove the repeated year.' } }
 
 const NamesSchema = z.object({
   category: text(LIMITS.categoryLength, 'Enter a category'),
@@ -155,6 +175,7 @@ const createSourceRoute = createRoute({
         scope: z.number().int().min(1).max(3),
         unit: text(LIMITS.unitLength, 'Enter a unit'),
         value: ValueSchema,
+        otherYears: OtherYearsSchema,
       }),
     ),
   },
@@ -195,12 +216,18 @@ const setFactorRoute = createRoute({
   method: 'put',
   path: '/v1/company/sources/{sourceId}/factors',
   tags: ['Company'],
-  summary: 'Set your own factor for a unit and year (Admin, Manager)',
+  summary: 'Set your own factor for a unit and year, or several years (Admin, Manager)',
   description:
-    'Adds the value, or replaces the one for the same unit and year. It applies from that year on, until a newer own value. Existing entries never change.',
-  request: { params: sourceParam, body: json(ValueSchema.extend({ unit: text(LIMITS.unitLength, 'Enter a unit') })) },
+    'Adds the value, or replaces the one for the same unit and year. It applies from that year on, until a newer own value. `otherYears` adds more years with the same reference and notes, in one go. Existing entries never change.',
+  request: {
+    params: sourceParam,
+    body: json(ValueSchema.extend({ unit: text(LIMITS.unitLength, 'Enter a unit'), otherYears: OtherYearsSchema })),
+  },
   responses: {
-    200: { description: 'Saved (changed: false if nothing was different)', ...json(z.object({ changed: z.boolean() })) },
+    200: {
+      description: 'Saved (changed: false if nothing was different; saved = how many years were added or changed)',
+      ...json(z.object({ changed: z.boolean(), saved: z.number().int() })),
+    },
     ...errors,
   },
 })
@@ -253,10 +280,13 @@ export function registerCompanyFactorRoutes(
 
   app.openapi(createSourceRoute, async (c) => {
     if (!can(c.var.company.role, 'sources', 'update')) return c.json(forbidden, 403)
+    const { value, otherYears, ...source } = c.req.valid('json')
+    const values = valuesOf({ value, otherYears })
+    if (!values) return c.json(sameYearTwice, 400)
     const result = await createOwnSource(db, {
       companyId: c.var.company.id,
       actorId: c.var.user.id,
-      source: c.req.valid('json'),
+      source: { ...source, values },
       maxTracked,
     })
     return 'refused' in result ? c.json(refusal(result), result.refused.status) : c.json(result, 201)
@@ -290,13 +320,15 @@ export function registerCompanyFactorRoutes(
 
   app.openapi(setFactorRoute, async (c) => {
     if (!can(c.var.company.role, 'sources', 'update')) return c.json(forbidden, 403)
-    const { unit, ...value } = c.req.valid('json')
-    const result = await setOwnValue(db, {
+    const { unit, otherYears, ...value } = c.req.valid('json')
+    const values = valuesOf({ value, otherYears })
+    if (!values) return c.json(sameYearTwice, 400)
+    const result = await setOwnValues(db, {
       companyId: c.var.company.id,
       actorId: c.var.user.id,
       sourceId: c.req.valid('param').sourceId,
       unit,
-      value,
+      values,
     })
     return 'refused' in result ? c.json(refusal(result), result.refused.status) : c.json(result, 200)
   })

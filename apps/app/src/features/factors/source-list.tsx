@@ -49,12 +49,24 @@ export function SourceRow({ source, year, action }: { source: ListedSource; year
 }
 
 /** The factor is the company's own, or comes from another year: say so, never hide it */
+/**
+ * "Own 2021" for that year; "Own, since 2021" when an older own factor still
+ * applies (manager's feedback 2026-12-07: "Own 2021" on 2025 looked stuck);
+ * "Own 2017, earliest" before the first one; "2025 factor" for built-in ones.
+ */
+function badgeText(factor: FactorValue, year: number) {
+  if (factor.origin !== 'company') return `${factor.year} factor`
+  if (factor.year < year) return `Own, since ${factor.year}`
+  if (factor.year > year) return `${factorLabel(factor.origin, factor.year)}, earliest`
+  return factorLabel(factor.origin, factor.year)
+}
+
 function FactorNote({ factor, year }: { factor: FactorValue; year: number }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <Badge variant="outline" className="mt-1 font-normal text-muted-foreground" tabIndex={0}>
-          {factor.origin === 'company' ? factorLabel(factor.origin, factor.year) : `${factor.year} factor`}
+          {badgeText(factor, year)}
         </Badge>
       </TooltipTrigger>
       <TooltipContent side="bottom" className="max-w-64">

@@ -72,6 +72,8 @@ export const OWN_FACTOR_LIMITS = {
   sources: 300,
   /** Own values (unit x year) per source */
   valuesPerSource: 100,
+  /** Years saved together in one go (e.g. a supplier report covering several years) */
+  yearsAtOnce: 30,
   /** Largest value accepted, in kg CO2e per unit (anything bigger is surely a typo) */
   maxValue: 1_000_000,
   firstYear: 1990,

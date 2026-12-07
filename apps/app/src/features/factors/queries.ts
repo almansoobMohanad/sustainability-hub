@@ -127,7 +127,9 @@ export const companySettingsQueryOptions = (companyId: string) =>
 export const companySourcesQueryOptions = (companyId: string, year: number) =>
   queryOptions({
     queryKey: ['company', companyId, 'sources', year],
-    queryFn: () => api<{ year: number; sources: CompanySource[] }>(`/company/sources?year=${year}`),
+    queryFn: () => api<{ year: number; sources: CompanySource[]; firstOwnFactorYear: number | null }>(
+        `/company/sources?year=${year}`,
+      ),
     placeholderData: keepPreviousData, // changing the year keeps the list on screen while loading
   })
 

@@ -92,7 +92,7 @@ describe('an own source', () => {
 
   test('its value applies from its year until a newer one, and its earliest also covers earlier years', async () => {
     const id = await addSource(admin, { value: value({ year: 2022, kgCo2ePerUnit: 2 }) })
-    expect((await setValue(manager, id, { year: 2024, kgCo2ePerUnit: 4 })).body).toEqual({ changed: true })
+    expect((await setValue(manager, id, { year: 2024, kgCo2ePerUnit: 4 })).body).toEqual({ changed: true, saved: 1 })
     const used = async (year: number) => {
       const factor = await factorIn(id, 'kg', year)
       return [factor?.year, factor?.kgCo2ePerUnit]
@@ -219,9 +219,85 @@ describe('an own factor for a built-in source', () => {
 
   test('saving the same value again changes nothing', async () => {
     const id = await addSource(admin)
-    expect((await setValue(manager, id, {})).body).toEqual({ changed: false })
-    expect((await setValue(manager, id, { notes: 'Checked' })).body).toEqual({ changed: true })
+    expect((await setValue(manager, id, {})).body).toEqual({ changed: false, saved: 0 })
+    expect((await setValue(manager, id, { notes: 'Checked' })).body).toEqual({ changed: true, saved: 1 })
     expect((await factorsOf(id)).values).toHaveLength(1)
+  })
+})
+
+describe('several years at once', () => {
+  const years = (from: number, to: number, factor = (year: number) => year - 2000) =>
+    Array.from({ length: to - from + 1 }, (_, index) => ({ year: from + index, kgCo2ePerUnit: factor(from + index) }))
+
+  test('a new source with five years: each year has its own factor, the latest carries on', async () => {
+    const id = await addSource(admin, { value: value({ year: 2017, kgCo2ePerUnit: 17 }), otherYears: years(2018, 2021) })
+    const { values } = await factorsOf(id)
+    expect(values.map((v: { year: number }) => v.year).sort()).toEqual([2017, 2018, 2019, 2020, 2021])
+    expect(values.every((v: { reference: string }) => v.reference === 'Supplier certificate')).toBe(true)
+    expect(await factorIn(id, 'kg', 2019)).toMatchObject({ year: 2019, kgCo2ePerUnit: 19 })
+    expect(await factorIn(id, 'kg', 2024)).toMatchObject({ year: 2021, kgCo2ePerUnit: 21 })
+    // One history line per year, oldest first after "added the source"
+    const { body } = await admin.get(`/v1/company/sources/${id}/factors/history`)
+    const added = body.items.filter((item: { action: string }) => item.action === 'factor_added')
+    expect(added.map((item: { details: { year: number } }) => item.details.year).reverse()).toEqual([2017, 2018, 2019, 2020, 2021])
+  })
+
+  test('adds new years and changes existing ones together; unchanged years are not counted', async () => {
+    const id = await addSource(admin, { value: value({ year: 2020, kgCo2ePerUnit: 20 }) })
+    const saved = await setValue(manager, id, { year: 2020, kgCo2ePerUnit: 20, otherYears: years(2021, 2023) })
+    expect(saved.body).toEqual({ changed: true, saved: 3 })
+    const changed = await setValue(manager, id, { year: 2020, kgCo2ePerUnit: 99, otherYears: years(2021, 2023) })
+    expect(changed.body).toEqual({ changed: true, saved: 1 })
+    expect((await setValue(manager, id, { year: 2020, kgCo2ePerUnit: 99, otherYears: years(2021, 2023) })).body).toEqual({ changed: false, saved: 0 })
+    expect(await factorIn(id, 'kg', 2020)).toMatchObject({ kgCo2ePerUnit: 99 })
+  })
+
+  test('for a built-in source too', async () => {
+    const saved = await setValue(admin, diesel.id, { unit: 'litres', year: 2019, kgCo2ePerUnit: 2.5, otherYears: [{ year: 2020, kgCo2ePerUnit: 2.6 }] })
+    expect(saved.body).toEqual({ changed: true, saved: 2 })
+    expect(await factorIn(diesel.id, 'litres', 2020)).toMatchObject({ year: 2020, kgCo2ePerUnit: 2.6, origin: 'company' })
+    for (const { id } of (await factorsOf(diesel.id)).values) await admin.delete(`/v1/company/sources/${diesel.id}/factors/${id}`)
+  })
+
+  test('all or nothing: a repeated or future year, or too many, saves none of them', async () => {
+    const id = await addSource(admin, { value: value({ year: 2010 }) })
+    const twice = await setValue(admin, id, { year: 2011, otherYears: [{ year: 2012, kgCo2ePerUnit: 1 }, { year: 2011, kgCo2ePerUnit: 2 }] })
+    expect([twice.status, twice.body.error.code]).toEqual([400, 'invalid_request'])
+    const future = await setValue(admin, id, { year: 2011, otherYears: [{ year: thisYear + 2, kgCo2ePerUnit: 1 }] })
+    expect(future.status).toBe(400)
+    const many = await setValue(admin, id, { year: 1990, otherYears: years(1991, 1991 + OWN_FACTOR_LIMITS.yearsAtOnce - 1) })
+    expect(many.status).toBe(400)
+    expect((await factorsOf(id)).values).toHaveLength(1)
+    const sameYearNew = await admin.post('/v1/company/own-sources', newSource({ otherYears: [{ year: 2024, kgCo2ePerUnit: 3 }] }))
+    expect(sameYearNew.status).toBe(400)
+  })
+
+  test('the 100 own factors of a source count every new year', async () => {
+    const other = await createCompany(api, { template: false })
+    const id = await addSource(other.admin, { value: value({ year: 2000 }) })
+    await api.db.execute(sql`
+      insert into company_factors (organization_id, source_id, unit, year, kg_co2e_per_unit, reference)
+      select ${other.id}::uuid, ${id}::uuid, 'kg', y, 1, 'Test' from generate_series(2001, 2098) y`)
+    // 99 now: two more years don't fit, so neither is saved
+    const refused = await setValue(other.admin, id, { year: 1990, otherYears: [{ year: 1991, kgCo2ePerUnit: 1 }] })
+    expect(refused.body.error?.code, JSON.stringify(refused.body)).toBe('too_many_values')
+    expect((await other.admin.get(`/v1/company/sources/${id}/factors`)).body.values).toHaveLength(99)
+  })
+
+  test('Members can only read them', async () => {
+    const id = await addSource(admin)
+    expect((await setValue(member, id, { year: 2020, otherYears: [{ year: 2021, kgCo2ePerUnit: 1 }] })).status).toBe(403)
+  })
+})
+
+describe('the year menu of Emission sources', () => {
+  test("reaches back to the company's earliest own factor", async () => {
+    const other = await createCompany(api, { template: false })
+    expect((await other.admin.get('/v1/company/sources')).body.firstOwnFactorYear).toBeNull()
+    await addSource(other.admin, { value: value({ year: 2017 }), otherYears: [{ year: 2015, kgCo2ePerUnit: 2 }] })
+    expect((await other.admin.get('/v1/company/sources')).body.firstOwnFactorYear).toBe(2015)
+    // Only its own company's
+    expect((await outsider.get('/v1/company/sources')).body.firstOwnFactorYear).toBeNull()
   })
 })
 
@@ -425,7 +501,7 @@ describe('limits', () => {
     // 99 now: one more fits, then no new ones, but existing ones can still change
     expect((await setValue(other.admin, id, { year: 2025 })).status).toBe(200)
     expect((await setValue(other.admin, id, { year: 1999 })).body.error.code).toBe('too_many_values')
-    expect((await setValue(other.admin, id, { year: 2000, kgCo2ePerUnit: 8 })).body).toEqual({ changed: true })
+    expect((await setValue(other.admin, id, { year: 2000, kgCo2ePerUnit: 8 })).body).toEqual({ changed: true, saved: 1 })
 
     await api.db.execute(sql`
       insert into emission_sources (organization_id, key, scope, category, path, name, sort_order)

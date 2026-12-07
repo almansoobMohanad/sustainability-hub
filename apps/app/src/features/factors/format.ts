@@ -37,8 +37,9 @@ export function unitLabel(unit: string) {
  * (newest first). Years without their own factor set (e.g. this year before the
  * UK publishes it) use the latest earlier set, and the page says so.
  */
-export function selectableYears(libraryYears: number[], now = new Date()) {
-  const first = Math.min(...libraryYears, now.getFullYear())
+export function selectableYears(libraryYears: number[], now = new Date(), firstOwnYear: number | null = null) {
+  // Own factors can start before the library (e.g. 2017), so the menu reaches back to them too
+  const first = Math.min(...libraryYears, now.getFullYear(), firstOwnYear ?? Infinity)
   const last = Math.max(now.getFullYear(), ...libraryYears)
   return Array.from({ length: last - first + 1 }, (_, index) => last - index)
 }
@@ -55,7 +56,7 @@ export function factorSourceText(
     const from = `Your company's own factor for ${factor.year}${factor.reference ? ` (${factor.reference})` : ''}.`
     if (factor.year === year) return from
     return factor.year < year
-      ? `${from} It applies until a newer one is added.`
+      ? `${from} It keeps applying to later years, also instead of newer built-in factors, until you add a newer own factor.`
       : `${from} There is no earlier one, so it is used for ${year} too.`
   }
   const from = `${FACTOR_ORIGIN_TITLES[factor.origin]}, ${factor.year}.`

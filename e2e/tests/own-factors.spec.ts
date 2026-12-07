@@ -6,8 +6,10 @@ import { month } from '../support/settings'
   the history), use it for an entry that shows the factor and its reference,
   set an own factor for a built-in source and remove it again, then archive and
   restore the own source. The entry stays Pending, so reports don't count it.
+  Along the way: two years at once, and a click outside a pop-up doesn't close it.
 */
 const NAME = 'Welding gas'
+const THIS_YEAR = Number(month().slice(0, 4))
 
 test('add an own source and factor, use it, archive and restore it', async ({ page }) => {
   await page.goto('/settings/sources')
@@ -20,7 +22,13 @@ test('add an own source and factor, use it, archive and restore it', async ({ pa
   await dialog.getByLabel('Category').fill('Process gases')
   await dialog.getByLabel('Unit').fill('kg')
   await dialog.getByLabel('Factor', { exact: true }).fill('2')
+  // A second year in the same go (it starts at the year before)
+  await dialog.getByRole('button', { name: 'Add another year' }).click()
+  await dialog.getByLabel(`Factor for ${THIS_YEAR - 1}`).fill('1')
   await dialog.getByLabel('Reference').fill('Supplier certificate A')
+  // A stray click outside keeps everything typed
+  await page.mouse.click(5, 5)
+  await expect(dialog.getByLabel('Reference')).toHaveValue('Supplier certificate A')
   await dialog.getByRole('button', { name: 'Create source' }).click()
   await expect(toast(page, `Added ${NAME}`)).toBeVisible()
 
@@ -32,7 +40,8 @@ test('add an own source and factor, use it, archive and restore it', async ({ pa
   const menu = row.getByRole('button', { name: `Actions for ${NAME}` })
   await menu.click()
   await page.getByRole('menuitem', { name: 'Factors...' }).click()
-  await dialog.getByRole('button', { name: /^Change the \d{4} factor/ }).click()
+  await expect(dialog.getByText(`Up to ${THIS_YEAR - 1}`)).toBeVisible() // the earlier year covers the years before too
+  await dialog.getByRole('button', { name: new RegExp(`^Change the ${THIS_YEAR} factor`) }).click()
   await dialog.getByLabel('Factor', { exact: true }).fill('3.5')
   await dialog.getByRole('button', { name: 'Save factor' }).click()
   await expect(dialog.getByText(/changed the \d{4} factor: 2 to 3.5 kg CO2e per kg/)).toBeVisible()

@@ -25,7 +25,7 @@ import {
   type ArchivedSource,
 } from './own-factors'
 import { sourceCategoriesQueryOptions, type Scope } from './queries'
-import { checkValue, emptyValue, invalidProps, type ValueErrors } from './value-draft'
+import { checkValue, emptyValue, invalidProps, splitValues, type ValueErrors } from './value-draft'
 import { Field, ValueFields } from './value-fields'
 
 /*
@@ -98,7 +98,7 @@ export function NewSourceDialog({ companyId, onClose }: { companyId: string; onC
     setFailure(null)
     if ('errors' in checked || Object.keys(found).length > 0) return
     try {
-      await create.mutateAsync({ ...source, value: checked.value })
+      await create.mutateAsync({ ...source, ...splitValues(checked.values) })
       toast.success(`Added ${source.name}`, { description: 'You can use it in Add emissions and in imports.' })
       onClose()
     } catch (error) {
@@ -173,7 +173,7 @@ export function NewSourceDialog({ companyId, onClose }: { companyId: string; onC
             </Field>
           </div>
 
-          <ValueFields draft={draft} onChange={setDraft} errors={errors} unit={tidyText(unit)} builtIn={null} />
+          <ValueFields draft={draft} onChange={setDraft} errors={errors} unit={tidyText(unit)} />
 
           {failure ? (
             <p role="alert" className="text-sm text-destructive">
