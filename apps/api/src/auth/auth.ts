@@ -1,10 +1,11 @@
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { APIError } from 'better-auth/api'
+import { APIError, createAuthMiddleware, isAPIError } from 'better-auth/api'
 import { haveIBeenPwned, organization } from 'better-auth/plugins'
 import { createAccessControl } from 'better-auth/plugins/access'
-import { asc, eq, type Database } from '@hub/db'
+import { and, asc, eq, type Database } from '@hub/db'
 import * as schema from '@hub/db/schema'
+import { cleanPersonName } from '@hub/shared/account'
 import { CREATOR_ROLE, ROLE_LABELS, isRole, rolePermissions, statements } from '@hub/shared/permissions'
 import { sendInBackground, type Mailer } from '../email/mailer'
 import {
@@ -178,6 +179,8 @@ export function createAuth({ db, mailer, appUrl, secret, checkBreachedPasswords,
         '/request-password-reset': { window: 15 * MINUTE, max: 3 },
         '/send-verification-email': { window: 15 * MINUTE, max: 3 },
         '/reset-password': { window: 15 * MINUTE, max: 5 },
+        // Needs a session, but each try checks the current password: no endless guessing
+        '/change-password': { window: 15 * MINUTE, max: 10 },
         // Invitations send emails to addresses someone else typed in: limit them
         '/organization/invite-member': { window: 1 * HOUR, max: 30 },
         '/organization/create': { window: 1 * HOUR, max: 10 },
@@ -195,13 +198,53 @@ export function createAuth({ db, mailer, appUrl, secret, checkBreachedPasswords,
 
     telemetry: { enabled: false },
 
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== '/sign-up/email' && ctx.path !== '/update-user') return
+        const body = (ctx.body ?? {}) as Record<string, unknown>
+        // Profile photos come only from Google (shown with a strict image
+        // policy); people can't point theirs at any address. Better Auth would
+        // also accept other fields here: the Account page changes only the name.
+        if (body.image !== undefined || (ctx.path === '/update-user' && Object.keys(body).some((key) => key !== 'name'))) {
+          throw new APIError('BAD_REQUEST', { code: 'FIELD_NOT_ALLOWED', message: 'Only your name can be changed.' })
+        }
+        if (ctx.path === '/update-user' && body.name === undefined) return
+        // Names appear in emails, history lines, PDFs and other people's
+        // screens: one line, 1 to 100 characters, stored trimmed.
+        const name = cleanPersonName(body.name)
+        if (!name) {
+          throw new APIError('BAD_REQUEST', { code: 'INVALID_NAME', message: 'Enter a name of 1 to 100 characters, on one line.' })
+        }
+        return { context: { body: { ...body, name } } }
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        // A changed password gets the same "was this you?" email as a reset
+        // (resets send it through onPasswordReset above).
+        if (ctx.path !== '/change-password' || isAPIError(ctx.context.returned)) return
+        const user = ctx.context.session?.user
+        if (user) sendInBackground(mailer, passwordChangedMessage(user, pageUrl('/sign-in'), 'other-devices'))
+      }),
+    },
+
     databaseHooks: {
       session: {
         create: {
           // A new session (signing in) starts in the person's first company, so
           // returning users land straight on their dashboard. Switching company
           // later is stored on the session too (Better Auth's set-active).
-          before: async (session) => {
+          before: async (session, ctx) => {
+            // Changing the password replaces this device's session with a new
+            // one (the others are signed out): keep the company it was in.
+            const current = ctx?.path === '/change-password' ? ctx.context.session?.session : null
+            const keep = (current as { activeOrganizationId?: string | null } | null)?.activeOrganizationId
+            if (current?.userId === session.userId && keep) {
+              const [member] = await db
+                .select({ id: schema.members.id })
+                .from(schema.members)
+                .where(and(eq(schema.members.organizationId, keep), eq(schema.members.userId, session.userId)))
+                .limit(1)
+              if (member) return { data: { ...session, activeOrganizationId: keep } }
+            }
             const [first] = await db
               .select({ id: schema.members.organizationId })
               .from(schema.members)

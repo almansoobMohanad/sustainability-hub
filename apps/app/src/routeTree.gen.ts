@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AuthRouteImport } from './routes/_auth'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
+import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AuthCheckEmailRouteImport } from './routes/_auth/check-email'
 import { Route as AuthCreateCompanyRouteImport } from './routes/_auth/create-company'
 import { Route as AuthEmailVerifiedRouteImport } from './routes/_auth/email-verified'
@@ -42,6 +43,11 @@ const AuthRoute = AuthRouteImport.update({
 const AppIndexRoute = AppIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppAccountRoute = AppAccountRouteImport.update({
+  id: '/account',
+  path: '/account',
   getParentRoute: () => AppRoute,
 } as any)
 const AuthCheckEmailRoute = AuthCheckEmailRouteImport.update({
@@ -138,6 +144,7 @@ const AppReportsIfrsYearRoute = AppReportsIfrsYearRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
+  '/account': typeof AppAccountRoute
   '/check-email': typeof AuthCheckEmailRoute
   '/create-company': typeof AuthCreateCompanyRoute
   '/email-verified': typeof AuthEmailVerifiedRoute
@@ -159,6 +166,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
+  '/account': typeof AppAccountRoute
   '/check-email': typeof AuthCheckEmailRoute
   '/create-company': typeof AuthCreateCompanyRoute
   '/email-verified': typeof AuthEmailVerifiedRoute
@@ -182,6 +190,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/_auth': typeof AuthRouteWithChildren
+  '/_app/account': typeof AppAccountRoute
   '/_auth/check-email': typeof AuthCheckEmailRoute
   '/_auth/create-company': typeof AuthCreateCompanyRoute
   '/_auth/email-verified': typeof AuthEmailVerifiedRoute
@@ -206,6 +215,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/account'
     | '/check-email'
     | '/create-company'
     | '/email-verified'
@@ -227,6 +237,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/account'
     | '/check-email'
     | '/create-company'
     | '/email-verified'
@@ -249,6 +260,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_app'
     | '/_auth'
+    | '/_app/account'
     | '/_auth/check-email'
     | '/_auth/create-company'
     | '/_auth/email-verified'
@@ -296,6 +308,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof AppIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/account': {
+      id: '/_app/account'
+      path: '/account'
+      fullPath: '/account'
+      preLoaderRoute: typeof AppAccountRouteImport
       parentRoute: typeof AppRoute
     }
     '/_auth/check-email': {
@@ -428,6 +447,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppRouteChildren {
+  AppAccountRoute: typeof AppAccountRoute
   AppIndexRoute: typeof AppIndexRoute
   AppEmissionsNewRoute: typeof AppEmissionsNewRoute
   AppReportsCosiriRoute: typeof AppReportsCosiriRoute
@@ -442,6 +462,7 @@ interface AppRouteChildren {
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppAccountRoute: AppAccountRoute,
   AppIndexRoute: AppIndexRoute,
   AppEmissionsNewRoute: AppEmissionsNewRoute,
   AppReportsCosiriRoute: AppReportsCosiriRoute,

@@ -24,6 +24,7 @@ import { ifrsRoutes } from './routes/ifrs'
 import { factorLibraryRoutes } from './routes/factor-library'
 import { healthRoutes } from './routes/health'
 import { meRoutes } from './routes/me'
+import { accountRoutes } from './routes/account'
 import { summaryRoutes } from './routes/summaries'
 
 /*
@@ -93,6 +94,7 @@ export function createApp({
   app.route('/', healthRoutes(db))
   app.route('/', authOptionsRoutes({ google: googleSignIn }))
   app.route('/', meRoutes({ db, auth }))
+  app.route('/', accountRoutes({ db, auth }))
   app.route('/', factorLibraryRoutes({ db, auth }))
   app.route('/', companyRoutes({ db, auth }))
   app.route('/', emissionRoutes({ db, auth }))

@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
+    "./account": "./src/account.ts",
     "./ai": "./src/ai.ts",
     "./certifications": "./src/certifications.ts",
     "./emissions": "./src/emissions.ts",

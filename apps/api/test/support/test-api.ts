@@ -117,6 +117,8 @@ export class Person {
   readonly email: string
   readonly name: string
   id = ''
+  /** The browser's User-Agent header (none by default) */
+  userAgent?: string
 
   constructor(api: TestApi, email: string, name: string) {
     this.api = api
@@ -129,6 +131,7 @@ export class Person {
     const headers = new Headers({ Origin: APP_URL })
     if (this.cookies.size) headers.set('Cookie', [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; '))
     if (body !== undefined) headers.set('Content-Type', 'application/json')
+    if (this.userAgent) headers.set('User-Agent', this.userAgent)
 
     const response = await this.api.app.request(
       `${APP_URL}/api${path}`,

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { TriangleAlert } from 'lucide-react'
 import { z } from 'zod'
@@ -22,6 +23,7 @@ type Values = z.infer<typeof schema>
 */
 export function ResetPasswordPage({ token, error }: { token?: string; error?: string }) {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const [linkInvalid, setLinkInvalid] = useState(Boolean(error) || !token)
   const [formError, setFormError] = useState<string | null>(null)
   const {
@@ -42,6 +44,10 @@ export function ResetPasswordPage({ token, error }: { token?: string; error?: st
         else setFormError(authErrorMessage(apiError))
         return
       }
+      // Every session ended. Someone setting a password from the Account page
+      // may still have "signed in" cached in this tab: forget it all, or the
+      // sign-in page would send them straight back into the app.
+      queryClient.clear()
       await navigate({ to: '/sign-in', search: { notice: 'password-reset' } })
     } catch {
       setFormError(NETWORK_ERROR_MESSAGE)

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useMatchRoute, useNavigate, useRouter } from '@tanstack/react-router'
-import { Check, ChevronsUpDown, Globe, Leaf, LogOut, MailOpen, Plus } from 'lucide-react'
+import { Check, ChevronsUpDown, Globe, Leaf, LogOut, MailOpen, Plus, UserRound } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@hub/ui/components/avatar'
 import {
   DropdownMenu,
@@ -254,6 +254,12 @@ export function AppSidebar({ width, onWidthChange, onWidthCommit }: Props) {
                   <span className="block truncate text-xs text-muted-foreground">{user.email}</span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <Link to="/account">
+                    <UserRound aria-hidden />
+                    Account
+                  </Link>
+                </DropdownMenuItem>
                 {/* The public website (apps/site), when there is one; address set in lib/site-links.ts */}
                 {SITE_URL && (
                   <DropdownMenuItem asChild>

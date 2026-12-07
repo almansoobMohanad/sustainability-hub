@@ -22,6 +22,10 @@ export function authErrorMessage(error: AuthError) {
       return 'Use at most 128 characters.'
     case 'PASSWORD_COMPROMISED':
       return 'This password has appeared in a data breach, so it is not safe to use. Choose a different one.'
+    case 'INVALID_PASSWORD':
+      return "That isn't your current password."
+    case 'INVALID_NAME':
+      return 'Enter a name of 1 to 100 characters, on one line.'
     case 'INVALID_TOKEN':
     case 'TOKEN_EXPIRED':
       return 'This link is invalid or has expired.'
