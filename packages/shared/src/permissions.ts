@@ -32,7 +32,9 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
  * (using AI to draft them needs it too); "ai" = turning AI on or off and the
  * company's own API key; "certifications" = the COSIRI assessments and their
  * documents, which everyone in the company can see ('update' = add, change,
- * archive; 'delete' = delete for good, files included).
+ * archive; 'delete' = delete for good, files included); "targets" = the
+ * reduction targets and the business metrics they use, which everyone in the
+ * company can see ('update' = set, change, archive; 'delete' = for good).
  */
 export const statements = {
   organization: ['update', 'delete'],
@@ -43,6 +45,7 @@ export const statements = {
   reports: ['update'],
   ai: ['manage'],
   certifications: ['update', 'delete'],
+  targets: ['update', 'delete'],
 } as const
 
 type Statements = typeof statements
@@ -59,12 +62,14 @@ export const rolePermissions = {
     reports: ['update'],
     ai: ['manage'],
     certifications: ['update', 'delete'],
+    targets: ['update', 'delete'],
   },
   manager: {
     emissions: ['create', 'verify'],
     sources: ['update'],
     reports: ['update'],
     certifications: ['update'],
+    targets: ['update'],
   },
   member: {
     emissions: ['create'],
