@@ -1,12 +1,19 @@
 import { and, eq, inArray, sql, type Database } from '@hub/db'
 import { emissionEntries, emissionSources } from '@hub/db/schema'
 import {
+  estimateYear,
+  fitTrend,
   plannedPercent,
   targetStatus,
+  trendAt,
+  trendOutlook,
+  trendReachYear,
+  trendYearlyPercent,
   type TargetKind,
   type TargetPath,
   type TargetScope,
   type TargetStatus,
+  type TrendOutlook,
 } from '@hub/shared/targets'
 import type { Transaction } from '../reports/report-history'
 
@@ -231,6 +238,43 @@ export type TargetProgress = {
     /** The path's value for this whole year */
     plannedValue: number
   } | null
+  /**
+   * This year's whole-year estimate (null: no verified entries this year yet).
+   * `problem` says why there is no figure: last year lacks some of this year's
+   * months, or (intensity) this year's business metric isn't entered.
+   */
+  estimate: {
+    year: number
+    months: number[]
+    soFarKg: number
+    /** Estimated kg for the whole year */
+    kg: number | null
+    /** kg, or kg per metric unit */
+    value: number | null
+    plannedValue: number
+    reductionPercent: number | null
+    onTrack: boolean | null
+    problem: 'not_comparable' | 'metric_missing' | null
+  } | null
+  /** A steady rate of change through the complete years without data gaps */
+  trend: {
+    /** The complete years the line is fitted on */
+    used: number[]
+    /** Complete years left out because of data gaps */
+    leftOut: number[]
+    /** Null with fewer than TREND_MIN_YEARS used years */
+    line: {
+      /** The steady change per year, in percent (negative = falling) */
+      yearlyPercent: number
+      /** From the first used year to the chart's end (the target year, or last year if later) */
+      points: { year: number; value: number; low: number; high: number }[]
+      /** Null once the target year has passed */
+      atTarget: { value: number; low: number; high: number } | null
+      outlook: TrendOutlook | null
+      /** The first year from this one in which the line meets the target */
+      reachYear: number | null
+    } | null
+  }
 }
 
 const GAPS_SHOWN = 10
@@ -323,6 +367,65 @@ export function targetProgress(
     }
   }
 
+  // This year's estimate, for both kinds: kg first, then divided by this year's metric
+  let estimate: TargetProgress['estimate'] = null
+  if (thisYear > target.baseYear) {
+    const now = monthsOf(figures, thisYear, target.scopes)
+    const withData = now.entries.flatMap((count, month) => (count > 0 ? [month] : []))
+    if (withData.length > 0) {
+      const previous = monthsOf(figures, thisYear - 1, target.scopes)
+      const soFarKg = withData.reduce((sum, month) => sum + now.kg[month]!, 0)
+      const comparable = withData.every((month) => previous.entries[month]! > 0)
+      const kg = comparable
+        ? estimateYear({
+            soFarKg,
+            sameMonthsLastYearKg: withData.reduce((sum, month) => sum + previous.kg[month]!, 0),
+            lastYearKg: scopesYear(figures, thisYear - 1, target.scopes).kg,
+          })
+        : null
+      const metricValue = intensity ? (metricValues.get(thisYear) ?? null) : null
+      const value = kg === null ? null : intensity ? (metricValue ? kg / metricValue : null) : kg
+      const planned = plannedPercent(target, thisYear)
+      const reductionPercent = value === null ? null : (1 - value / baseValue) * 100
+      estimate = {
+        year: thisYear,
+        months: withData,
+        soFarKg,
+        kg,
+        value,
+        plannedValue: valueAt(planned),
+        reductionPercent,
+        onTrack: reductionPercent === null ? null : reductionPercent >= planned - 0.05,
+        problem: kg === null ? 'not_comparable' : value === null ? 'metric_missing' : null,
+      }
+    }
+  }
+
+  // The trend: complete years with a value, leaving out years with data gaps (they would look lower than they were)
+  const withValue = years.filter((year) => year.value !== null)
+  const used = withValue.filter((year) => year.gaps.length === 0)
+  const fit = fitTrend(used.map((year) => ({ year: year.year, value: year.value! })))
+  const targetValue = valueAt(target.reductionPercent)
+  const chartEnd = Math.max(target.targetYear, thisYear - 1)
+  const targetAhead = target.targetYear >= thisYear
+  const atTarget = fit && targetAhead ? trendAt(fit, target.targetYear) : null
+  const trend: TargetProgress['trend'] = {
+    used: used.map((year) => year.year),
+    leftOut: withValue.filter((year) => year.gaps.length > 0).map((year) => year.year),
+    line: fit
+      ? {
+          yearlyPercent: trendYearlyPercent(fit),
+          points: Array.from({ length: chartEnd - used[0]!.year + 1 }, (_, index) => {
+            const year = used[0]!.year + index
+            return { year, ...trendAt(fit, year) }
+          }),
+          atTarget,
+          outlook: atTarget ? trendOutlook(atTarget, targetValue) : null,
+          reachYear: targetAhead ? trendReachYear(fit, targetValue, thisYear) : null,
+        }
+      : null,
+  }
+
   return {
     base: {
       kg: target.baseKg,
@@ -334,11 +437,13 @@ export function targetProgress(
       pending: base.pending,
       changed: differs(target.baseKg, base.kg) || (intensity && differs(target.baseMetricValue, currentMetricValue)),
     },
-    targetValue: valueAt(target.reductionPercent),
+    targetValue,
     years,
     latest,
     status: targetStatus(target, latest),
     soFar,
+    estimate,
+    trend,
   }
 }
 

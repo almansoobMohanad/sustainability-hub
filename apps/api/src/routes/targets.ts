@@ -118,6 +118,32 @@ const ProgressSchema = z.object({
       plannedValue: z.number(),
     })
     .nullable(),
+  estimate: z
+    .object({
+      year: z.number().int(),
+      months: z.array(z.number().int()),
+      soFarKg: z.number(),
+      kg: z.number().nullable(),
+      value: z.number().nullable(),
+      plannedValue: z.number(),
+      reductionPercent: z.number().nullable(),
+      onTrack: z.boolean().nullable(),
+      problem: z.enum(['not_comparable', 'metric_missing']).nullable(),
+    })
+    .nullable(),
+  trend: z.object({
+    used: z.array(z.number().int()),
+    leftOut: z.array(z.number().int()),
+    line: z
+      .object({
+        yearlyPercent: z.number(),
+        points: z.array(z.object({ year: z.number().int(), value: z.number(), low: z.number(), high: z.number() })),
+        atTarget: z.object({ value: z.number(), low: z.number(), high: z.number() }).nullable(),
+        outlook: z.enum(['reaches', 'misses', 'unclear']).nullable(),
+        reachYear: z.number().int().nullable(),
+      })
+      .nullable(),
+  }),
 })
 
 const TargetSchema = z

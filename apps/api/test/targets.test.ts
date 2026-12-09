@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'vitest'
+import { fitTrend, trendAt, trendOutlook, trendReachYear, trendYearlyPercent } from '@hub/shared/targets'
 import { addMember, createCompany, createTestApi, type TestCompany } from './support/test-api'
 
 /*
   Reduction targets: who may do what, the base year copied from VERIFIED
-  entries, progress against the path, data gaps, "this year so far", a base
+  entries, progress against the path, data gaps, "this year so far", this
+  year's estimate and the trend, a base
   year whose figures changed (and updating it with a reason), conflicts,
   intensity targets with business metrics, archive and delete, and other
   companies.
@@ -223,6 +225,118 @@ describe('progress', () => {
     target = (await owner.admin.get(`/v1/targets/${target.id}`)).body
     expect(target.progress.soFar).toMatchObject({ months: [0, 1], pending: 1 })
     expect(target.progress.soFar.kg).toBeCloseTo(february, 6)
+  })
+})
+
+describe('projections', () => {
+  test("this year's estimate: last year's other months scaled by this year so far", async () => {
+    const { owner, diesel, entries } = await withHistory([1_000, 900, 600])
+    const lastJuly = await add(owner, diesel, `${thisYear - 1}-07`, 400)
+    const nowJanuary = await add(owner, diesel, `${thisYear}-01`, 300)
+    let target = await setTarget(owner)
+
+    // January now against January last year; July last year scaled the same way
+    const ratio = nowJanuary.co2eKg / entries[2]!.co2eKg
+    const expected = nowJanuary.co2eKg + lastJuly.co2eKg * ratio
+    expect(target.progress.estimate).toMatchObject({ year: thisYear, months: [0], problem: null })
+    expect(target.progress.estimate.soFarKg).toBeCloseTo(nowJanuary.co2eKg, 6)
+    expect(target.progress.estimate.kg).toBeCloseTo(expected, 6)
+    expect(target.progress.estimate.value).toBeCloseTo(expected, 6)
+    const planned = target.progress.estimate.plannedValue
+    expect(planned).toBeCloseTo(entries[0]!.co2eKg * (1 - 0.3), 6) // 3 of 4 years: 30% less
+    expect(target.progress.estimate.onTrack).toBe(expected <= planned)
+
+    // A pending entry changes nothing
+    expect((await owner.admin.patch('/v1/company/settings', { requireVerification: true })).status).toBe(200)
+    expect((await add(owner, diesel, `${thisYear}-01`, 5_000)).status).toBe('pending')
+    target = (await owner.admin.get(`/v1/targets/${target.id}`)).body
+    expect(target.progress.estimate.kg).toBeCloseTo(expected, 6)
+
+    // A month last year doesn't have: nothing like for like, no estimate
+    expect((await owner.admin.patch('/v1/company/settings', { requireVerification: false })).status).toBe(200)
+    await add(owner, diesel, `${thisYear}-02`, 300)
+    target = (await owner.admin.get(`/v1/targets/${target.id}`)).body
+    expect(target.progress.estimate).toMatchObject({ months: [0, 1], kg: null, value: null, onTrack: null, problem: 'not_comparable' })
+  })
+
+  test('an estimate above the path says so', async () => {
+    // Last year only January (600); this January 1,000: the whole year is about 1,000, the path asks 700
+    const { owner, diesel } = await withHistory([1_000, 900, 600])
+    await add(owner, diesel, `${thisYear}-01`, 1_000)
+    const { estimate } = (await setTarget(owner)).progress
+    expect(estimate.value).toBeGreaterThan(estimate.plannedValue)
+    expect(estimate.onTrack).toBe(false)
+    expect(estimate.reductionPercent).toBeLessThan(30)
+  })
+
+  test('no estimate before this year has verified entries', async () => {
+    const { owner } = await withHistory([1_000, 900, 600])
+    expect((await setTarget(owner)).progress.estimate).toBeNull()
+  })
+
+  test('the trend: a steady rate through three or more complete years, with its range and outlook', async () => {
+    const { owner, entries } = await withHistory([1_000, 800, 650])
+    const target = await setTarget(owner)
+    const { trend, targetValue } = target.progress
+    expect(trend.used).toEqual([BASE_YEAR, BASE_YEAR + 1, BASE_YEAR + 2])
+    expect(trend.leftOut).toEqual([])
+
+    // The same sums as the shared functions on the verified figures
+    const fit = fitTrend(entries.map((entry, index) => ({ year: BASE_YEAR + index, value: entry.co2eKg })))!
+    expect(trend.line.yearlyPercent).toBeCloseTo(trendYearlyPercent(fit), 6)
+    expect(trend.line.yearlyPercent).toBeLessThan(0)
+    // From the first year to the target year (BASE_YEAR + 4)
+    expect(trend.line.points.map((point: { year: number }) => point.year)).toEqual([0, 1, 2, 3, 4].map((step) => BASE_YEAR + step))
+    const atTarget = trendAt(fit, BASE_YEAR + 4)
+    expect(trend.line.atTarget.value).toBeCloseTo(atTarget.value, 6)
+    expect(trend.line.atTarget.low).toBeCloseTo(atTarget.low, 6)
+    expect(trend.line.atTarget.high).toBeCloseTo(atTarget.high, 6)
+    expect(trend.line.outlook).toBe(trendOutlook(atTarget, targetValue))
+    expect(trend.line.reachYear).toBe(trendReachYear(fit, targetValue, thisYear))
+  })
+
+  test('years with data gaps are left out, and fewer than three years draw no line', async () => {
+    const two = await withHistory([1_000, 900])
+    const short = await setTarget(two.owner)
+    expect(short.progress.trend).toEqual({ used: [BASE_YEAR, BASE_YEAR + 1], leftOut: [], line: null })
+
+    // July in the base year: the two later years have fewer months, so only the base year is left
+    const gaps = await withHistory([1_000, 900, 800])
+    const target = await setTarget(gaps.owner)
+    expect(target.progress.trend.line).not.toBeNull()
+    await add(gaps.owner, gaps.diesel, `${BASE_YEAR}-07`, 1_000)
+    const after = (await gaps.owner.admin.get(`/v1/targets/${target.id}`)).body
+    expect(after.progress.trend).toEqual({ used: [BASE_YEAR], leftOut: [BASE_YEAR + 1, BASE_YEAR + 2], line: null })
+  })
+
+  test('once the target year has passed the line stays, without an outlook', async () => {
+    const { owner } = await withHistory([1_000, 900, 800])
+    const target = await setTarget(owner, { targetYear: thisYear - 1, reductionPercent: 10 })
+    expect(target.progress.trend.line).toMatchObject({ atTarget: null, outlook: null, reachYear: null })
+    expect(target.progress.trend.line.points.at(-1).year).toBe(thisYear - 1)
+  })
+
+  test("an intensity target's estimate needs this year's business figure", async () => {
+    const { owner, diesel, entries } = await withHistory([1_000, 900, 600])
+    const metricId = (await owner.admin.post('/v1/business-metrics', { name: 'Output', unit: 'tonnes' })).body.id
+    const values = [10, 10, 10].map((value, index) => ({ year: BASE_YEAR + index, value }))
+    expect((await owner.admin.put(`/v1/business-metrics/${metricId}/values`, { values })).status).toBe(200)
+    const now = await add(owner, diesel, `${thisYear}-01`, 300)
+    const target = await setTarget(owner, { kind: 'intensity', metricId, reductionPercent: 20 })
+    expect(target.progress.estimate).toMatchObject({ problem: 'metric_missing', value: null })
+    expect(target.progress.estimate.kg).toBeCloseTo(now.co2eKg, 6) // January was all of last year
+
+    expect(
+      (await owner.admin.put(`/v1/business-metrics/${metricId}/values`, { values: [{ year: thisYear, value: 4 }] })).status,
+    ).toBe(200)
+    const after = (await owner.admin.get(`/v1/targets/${target.id}`)).body
+    expect(after.progress.estimate.problem).toBeNull()
+    expect(after.progress.estimate.value).toBeCloseTo(now.co2eKg / 4, 6)
+    expect(after.progress.trend.used).toEqual([BASE_YEAR, BASE_YEAR + 1, BASE_YEAR + 2])
+    expect(after.progress.trend.line.yearlyPercent).toBeCloseTo(
+      trendYearlyPercent(fitTrend(entries.map((entry, index) => ({ year: BASE_YEAR + index, value: entry.co2eKg / 10 })))!),
+      6,
+    )
   })
 })
 
