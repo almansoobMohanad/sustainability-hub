@@ -18,3 +18,5 @@ export * from './ai'
 export * from './summaries'
 // COSIRI assessments (certifications), their documents (files in file storage) and history
 export * from './certifications'
+// Reduction targets, the business metrics of intensity targets, and their history
+export * from './targets'
