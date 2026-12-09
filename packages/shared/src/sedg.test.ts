@@ -5,7 +5,11 @@ import {
   SEDG_FIELDS,
   SEDG_GENERAL_FIELDS,
   disclosuresFor,
+  energyFromKwh,
+  energyToKwh,
   isDisclosureComplete,
+  isEnergyField,
+  otherYearsInPeriod,
   levelIncludes,
   parseSedgValue,
   type SedgField,
@@ -87,4 +91,25 @@ test('a disclosure is complete when every required field has a value', () => {
   expect(isDisclosureComplete(disclosure, (field) => filled.has(field.key))).toBe(true)
   filled.delete('s1_1_forced')
   expect(isDisclosureComplete(disclosure, (field) => filled.has(field.key))).toBe(false)
+})
+
+test('energy: only the E2 fields, stored in kWh, shown in kWh, MWh or GJ without rounding noise', () => {
+  const energy = [...SEDG_FIELDS.values()].filter(isEnergyField).map((field) => SEDG_FIELD_CODES.get(field.key))
+  expect(new Set(energy)).toEqual(new Set(['E2.1', 'E2.2']))
+  expect(energyToKwh(1.5, 'MWh')).toBe(1500)
+  expect(energyToKwh(3.6, 'GJ')).toBe(1000)
+  for (const value of [1.5, 0.1, 123456.789, -42.25, 0]) {
+    expect(energyFromKwh(energyToKwh(value, 'GJ'), 'GJ')).toBe(value)
+    expect(energyFromKwh(energyToKwh(value, 'MWh'), 'MWh')).toBe(value)
+  }
+  expect(energyFromKwh(1000, 'GJ')).toBe(3.6)
+})
+
+test('a disclosure period naming another year than the report', () => {
+  expect(otherYearsInPeriod('1 January 2025 to 31 December 2025', 2026)).toEqual([2025])
+  expect(otherYearsInPeriod('1 January 2026 to 31 December 2026', 2026)).toEqual([])
+  expect(otherYearsInPeriod('1 July 2025 to 30 June 2026', 2026)).toEqual([]) // a financial year ending in it
+  expect(otherYearsInPeriod('Financial year', 2026)).toEqual([])
+  expect(otherYearsInPeriod('FY2025', 2026)).toEqual([2025])
+  expect(otherYearsInPeriod('Ref 120256', 2026)).toEqual([])
 })

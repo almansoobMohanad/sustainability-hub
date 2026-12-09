@@ -1,4 +1,4 @@
-import type { SedgField, SedgLevel, SedgPillar, SedgValue } from '@hub/shared/sedg'
+import { energyFromKwh, isEnergyField, type SedgEnergyUnit, type SedgField, type SedgLevel, type SedgPillar, type SedgValue } from '@hub/shared/sedg'
 
 /*
   The colours of the official SEDG v2 data template (read from its cells):
@@ -31,10 +31,16 @@ export function formatSedgValue(field: SedgField, value: SedgValue | undefined) 
   }
 }
 
-/** The unit shown next to a field ("%" for percentages, nothing for counts and text) */
-export function unitOf(field: SedgField) {
+/** The unit shown next to a field ("%" for percentages, nothing for counts and text; energy in the report's unit) */
+export function unitOf(field: SedgField, energyUnit: SedgEnergyUnit = 'kWh') {
   if (field.kind === 'percent') return '%'
+  if (isEnergyField(field)) return energyUnit
   return field.unit ?? ''
+}
+
+/** A stored value as people see it: energy (stored in kWh) in the report's unit, everything else as it is */
+export function displayValue(field: SedgField, value: SedgValue | undefined, energyUnit: SedgEnergyUnit = 'kWh') {
+  return typeof value === 'number' && isEnergyField(field) ? energyFromKwh(value, energyUnit) : value
 }
 
 /** A value as it goes into an input (no thousands separators, so it can be edited and parsed) */

@@ -13,6 +13,7 @@
     "./ifrs": "./src/ifrs.ts",
     "./imports": "./src/imports.ts",
     "./permissions": "./src/permissions.ts",
+    "./report-years": "./src/report-years.ts",
     "./sedg": "./src/sedg.ts",
     "./sectors": "./src/sectors.ts",
     "./summaries": "./src/summaries.ts"

@@ -52,13 +52,17 @@ describe('who can see it', () => {
   })
 })
 
-test('an empty questionnaire: company name and the reader’s email filled in, this year and last offered', async () => {
+test('an empty questionnaire: company name and the reader’s email filled in, this year and the 5 before offered', async () => {
   const empty = await read(manager, 2022)
   expect(empty).toMatchObject({ year: 2022, answers: {}, updatedAt: null, updatedBy: null })
   expect(empty.automatic.companyName.value).toMatch(/^Test Company/)
   expect(empty.automatic.userEmail.value).toBe(manager.email)
   const thisYear = new Date().getFullYear()
-  expect(empty.years).toEqual(expect.arrayContaining([thisYear, thisYear - 1, 2022]))
+  const recent = Array.from({ length: 6 }, (_, index) => thisYear - index)
+  expect(empty.years.slice(0, 6)).toEqual(recent)
+  expect(empty.years).toContain(2022)
+  // An older year with nothing saved isn't offered (unless it's the one being looked at)
+  expect(empty.years).not.toContain(2010)
 })
 
 describe('saving', () => {

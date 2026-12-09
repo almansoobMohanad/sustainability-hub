@@ -34,6 +34,8 @@ export const sedgReports = pgTable(
     year: smallint().notNull(),
     /** basic | intermediate | advanced (which disclosures the report includes) */
     level: text().notNull().default('basic'),
+    /** kWh | MWh | GJ: the unit the energy disclosures are shown and printed in (stored values are always kWh) */
+    energyUnit: text().notNull().default('kWh'),
     /** { [fieldKey]: number | string }, validated by the API against @hub/shared/sedg */
     answers: jsonb().$type<Record<string, string | number>>().notNull().default({}),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -45,6 +47,7 @@ export const sedgReports = pgTable(
   (table) => [
     uniqueIndex('sedg_reports_company_year_unique').on(table.organizationId, table.year),
     check('sedg_reports_level_check', sql`${table.level} in ('basic', 'intermediate', 'advanced')`),
+    check('sedg_reports_energy_unit_check', sql`${table.energyUnit} in ('kWh', 'MWh', 'GJ')`),
     check('sedg_reports_year_check', sql`${table.year} between 1990 and 2100`),
   ],
 )

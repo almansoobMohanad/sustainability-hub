@@ -115,8 +115,9 @@ function Questionnaire({ report, companyId }: { report: EsgReadyReport; companyI
   return (
     <>
       <PageTitle
-        title="ESG Ready"
-        info="MITI's ESG readiness self-assessment (i-ESGReady): 42 questions about your company and how far its ESG practices have come. Pick the statement that fits best; the readiness score follows your answers. One per year, saved automatically; Members can't see it."
+        // The year in the title: the menu on the right picks which year's self-assessment this is
+        title={`ESG Ready ${year}`}
+        info="MITI's ESG readiness self-assessment (i-ESGReady): 42 questions about your company and how far its ESG practices have come. Pick the statement that fits best; the readiness score follows your answers. One per calendar year (choose it on the right), saved automatically; Members can't see it."
         actions={
           <>
             <Button asChild variant="ghost" size="sm" className="h-10 rounded-full">
@@ -126,7 +127,7 @@ function Questionnaire({ report, companyId }: { report: EsgReadyReport; companyI
               </a>
             </Button>
             <Select value={String(year)} onValueChange={(value) => void navigate({ to: '/reports/esg-ready', search: { year: Number(value) } })}>
-              <SelectTrigger aria-label="Year" className="rounded-full data-[size=default]:h-10">
+              <SelectTrigger aria-label="Report year" className="rounded-full data-[size=default]:h-10">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

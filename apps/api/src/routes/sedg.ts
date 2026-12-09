@@ -1,12 +1,15 @@
 import { createRoute, z } from '@hono/zod-openapi'
 import { and, eq, sql, type Database } from '@hub/db'
-import { companySettings, emissionEntries, organizations, sedgReportEdits, sedgReports, users } from '@hub/db/schema'
+import { companySettings, organizations, sedgReportEdits, sedgReports, users } from '@hub/db/schema'
 import { can } from '@hub/shared/permissions'
+import { reportYears } from '@hub/shared/report-years'
 import {
+  SEDG_ENERGY_UNITS,
   SEDG_FIELDS,
   SEDG_FIELD_CODES,
   SEDG_LEVELS,
   SEDG_LIMITS,
+  isSedgEnergyUnit,
   isSedgLevel,
   parseSedgValue,
   type SedgAnswers,
@@ -42,12 +45,14 @@ const ReportSchema = z
   .object({
     year: z.number().int(),
     level: z.enum(SEDG_LEVELS),
+    /** The unit the energy disclosures are shown in; their stored values (answers, figures) are always kWh */
+    energyUnit: z.enum(SEDG_ENERGY_UNITS),
     /** What people entered, by field key (@hub/shared/sedg) */
     answers: z.record(z.string(), ValueSchema),
     /** Figures calculated from verified entries and settings, by figure name (SEDG_AUTO_FIGURES) */
     automatic: z.record(z.string(), FigureSchema),
     baselineYear: z.number().int().nullable(),
-    /** Years with verified entries or a saved report, newest first (for the year menu) */
+    /** This year and the 5 before it, plus older years with a saved report, newest first (for the year menu) */
     years: z.array(z.number().int()),
     /** null until the report is first saved */
     updatedAt: z.string().nullable(),
@@ -56,7 +61,7 @@ const ReportSchema = z
   .openapi('SedgReport')
 
 const SavedSchema = z
-  .object({ updatedAt: z.string(), updatedBy: PersonSchema, level: z.enum(SEDG_LEVELS) })
+  .object({ updatedAt: z.string(), updatedBy: PersonSchema, level: z.enum(SEDG_LEVELS), energyUnit: z.enum(SEDG_ENERGY_UNITS) })
   .openapi('SedgSaved')
 
 const getRoute = createRoute({
@@ -86,10 +91,14 @@ const patchRoute = createRoute({
           schema: z
             .object({
               level: z.enum(SEDG_LEVELS).optional(),
-              /** Field key -> new value; null removes it (a calculated figure shows again) */
+              energyUnit: z.enum(SEDG_ENERGY_UNITS).optional(),
+              /** Field key -> new value; null removes it (a calculated figure shows again). Energy in kWh */
               answers: z.record(z.string(), z.union([ValueSchema, z.null()])).optional(),
             })
-            .refine((body) => body.level !== undefined || Object.keys(body.answers ?? {}).length > 0, 'Nothing to save'),
+            .refine(
+              (body) => body.level !== undefined || body.energyUnit !== undefined || Object.keys(body.answers ?? {}).length > 0,
+              'Nothing to save',
+            ),
         },
       },
     },
@@ -115,6 +124,7 @@ export function sedgRoutes({ db, auth }: { db: Database; auth: Auth }) {
       .select({
         id: sedgReports.id,
         level: sedgReports.level,
+        energyUnit: sedgReports.energyUnit,
         answers: sedgReports.answers,
         updatedAt: sedgReports.updatedAt,
         editorId: editor.id,
@@ -135,13 +145,8 @@ export function sedgRoutes({ db, auth }: { db: Database; auth: Auth }) {
       findReport(companyId, year),
       db.select({ baselineYear: companySettings.baselineYear }).from(companySettings).where(eq(companySettings.organizationId, companyId)),
       db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, companyId)),
-      // Years worth offering: with verified entries or an existing report (two small index lookups)
-      db.execute<{ year: number }>(sql`
-        select distinct ${emissionEntries.reportingYear} as year from ${emissionEntries}
-         where ${emissionEntries.organizationId} = ${companyId} and ${emissionEntries.status} = 'verified'
-        union
-        select ${sedgReports.year} from ${sedgReports} where ${sedgReports.organizationId} = ${companyId}
-      `),
+      // Years with a saved report (the menu also offers recent years without one)
+      db.select({ year: sedgReports.year }).from(sedgReports).where(eq(sedgReports.organizationId, companyId)),
     ])
 
     const baselineYear = settings?.baselineYear ?? null
@@ -156,15 +161,19 @@ export function sedgRoutes({ db, auth }: { db: Database; auth: Auth }) {
     const intensity = intensityFigure(shown('e1_1', 'scope1'), shown('e1_2', 'scope2'), typeof revenue === 'number' ? revenue : undefined)
     if (intensity) automatic.intensity = intensity
 
-    const offered = new Set([currentYear(), year, ...years.rows.map((row) => Number(row.year))])
     return c.json(
       {
         year,
         level: report && isSedgLevel(report.level) ? report.level : 'basic',
+        energyUnit: report && isSedgEnergyUnit(report.energyUnit) ? report.energyUnit : 'kWh',
         answers,
         automatic,
         baselineYear,
-        years: [...offered].filter((item) => item <= currentYear()).sort((a, b) => b - a),
+        years: reportYears(
+          years.map((row) => row.year),
+          year,
+          currentYear(),
+        ),
         updatedAt: report ? report.updatedAt.toISOString() : null,
         updatedBy: report?.editorId ? { id: report.editorId, name: report.editorName ?? '' } : null,
       },
@@ -196,6 +205,7 @@ export function sedgRoutes({ db, auth }: { db: Database; auth: Auth }) {
 
     const changed = [...new Set(entries.map(([key]) => SEDG_FIELD_CODES.get(key)!))]
     if (body.level !== undefined) changed.push('Level')
+    if (body.energyUnit !== undefined) changed.push('Energy unit')
     const companyId = c.var.company.id
     const userId = c.var.user.id
 
@@ -207,6 +217,7 @@ export function sedgRoutes({ db, auth }: { db: Database; auth: Auth }) {
           organizationId: companyId,
           year,
           level: body.level ?? 'basic',
+          energyUnit: body.energyUnit ?? 'kWh',
           answers: set,
           createdBy: userId,
           updatedBy: userId,
@@ -217,11 +228,17 @@ export function sedgRoutes({ db, auth }: { db: Database; auth: Auth }) {
             // Arrays go in as ONE jsonb parameter (Drizzle would spread a JS array into many)
             answers: sql`(${sedgReports.answers} - ${textArray(remove)}) || ${JSON.stringify(set)}::jsonb`,
             level: body.level === undefined ? sql`${sedgReports.level}` : body.level,
+            energyUnit: body.energyUnit === undefined ? sql`${sedgReports.energyUnit}` : body.energyUnit,
             updatedAt: sql`now()`,
             updatedBy: userId,
           },
         })
-        .returning({ id: sedgReports.id, level: sedgReports.level, updatedAt: sedgReports.updatedAt })
+        .returning({
+          id: sedgReports.id,
+          level: sedgReports.level,
+          energyUnit: sedgReports.energyUnit,
+          updatedAt: sedgReports.updatedAt,
+        })
 
       await recordEdit(tx, sedgReportEdits, { reportId: report!.id, actorId: userId, changed })
       return report!
@@ -232,6 +249,7 @@ export function sedgRoutes({ db, auth }: { db: Database; auth: Auth }) {
         updatedAt: saved.updatedAt.toISOString(),
         updatedBy: { id: userId, name: c.var.user.name },
         level: isSedgLevel(saved.level) ? saved.level : 'basic',
+        energyUnit: isSedgEnergyUnit(saved.energyUnit) ? saved.energyUnit : 'kWh',
       },
       200,
     )

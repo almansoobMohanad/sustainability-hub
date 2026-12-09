@@ -9,7 +9,7 @@ import {
 import type { SedgReport } from './queries'
 import type { PdfInput } from './sedg-pdf'
 import { downloadPdf } from '../reports/download-pdf'
-import { formatSedgValue, unitOf } from './style'
+import { displayValue, formatSedgValue, unitOf } from './style'
 
 /** What the report shows for a field: what someone entered, else the calculated figure */
 export function shownValue(report: Pick<SedgReport, 'answers' | 'automatic'>, field: SedgField): SedgValue | undefined {
@@ -36,8 +36,8 @@ export function pdfInput(report: SedgReport): PdfInput {
           title: disclosure.title,
           rows: disclosure.fields.map((field) => ({
             indicator: field.label,
-            value: formatSedgValue(field, shownValue(report, field)),
-            unit: unitOf(field),
+            value: formatSedgValue(field, displayValue(field, shownValue(report, field), report.energyUnit)),
+            unit: unitOf(field, report.energyUnit),
           })),
         })),
     })),
