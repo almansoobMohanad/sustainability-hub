@@ -1,5 +1,5 @@
 import { infiniteQueryOptions, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
-import type { Milestone, TargetInput, TargetKind, TargetPreset, TargetStatus } from '@hub/shared/targets'
+import type { Milestone, TargetInput, TargetKind, TargetPreset, TargetStatus, TrendOutlook } from '@hub/shared/targets'
 import { api } from '@/lib/api'
 
 /*
@@ -44,7 +44,31 @@ export type TargetProgress = {
   latest: { year: number; value: number; reductionPercent: number } | null
   status: TargetStatus
   soFar: { year: number; months: number[]; kg: number; pending: number; previousKg: number | null; plannedValue: number } | null
+  estimate: {
+    year: number
+    months: number[]
+    soFarKg: number
+    kg: number | null
+    value: number | null
+    plannedValue: number
+    reductionPercent: number | null
+    onTrack: boolean | null
+    problem: 'not_comparable' | 'metric_missing' | null
+  } | null
+  trend: {
+    used: number[]
+    leftOut: number[]
+    line: {
+      yearlyPercent: number
+      points: TrendPoint[]
+      atTarget: { value: number; low: number; high: number } | null
+      outlook: TrendOutlook | null
+      reachYear: number | null
+    } | null
+  }
 }
+
+export type TrendPoint = { year: number; value: number; low: number; high: number }
 
 export type Target = {
   id: string

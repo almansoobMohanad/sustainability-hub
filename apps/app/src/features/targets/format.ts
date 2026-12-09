@@ -91,11 +91,22 @@ export const gapText = (gap: { name: string; months: number; baseMonths: number 
   `${gap.name}: ${gap.months} of ${gap.baseMonths} ${gap.baseMonths === 1 ? 'month' : 'months'}`
 
 /*
-  The chart's two series (target-chart.tsx and its legend): neutral columns for
-  what happened, emerald for the plan. Written out in full so Tailwind sees them.
+  The chart's series (target-chart.tsx and its legend): neutral slate for what
+  happened and where it's heading, emerald for the plan. The estimate and the
+  trend share the columns' hue and differ by form (a pale dashed column, a
+  dotted line with a shaded range). Written out in full so Tailwind sees them.
 */
 export const ACTUAL_FILL = 'fill-slate-500 dark:fill-slate-400'
 export const ACTUAL_SWATCH = 'bg-slate-500 dark:bg-slate-400'
 export const PATH_STROKE = 'stroke-emerald-600 dark:stroke-emerald-400'
 export const PATH_FILL = 'fill-emerald-600 dark:fill-emerald-400'
 export const PATH_SWATCH = 'bg-emerald-600 dark:bg-emerald-400'
+export const ESTIMATE_FILL = 'fill-slate-500/25 dark:fill-slate-400/25'
+export const ESTIMATE_STROKE = 'stroke-slate-500 dark:stroke-slate-400'
+export const ESTIMATE_SWATCH = 'border border-dashed border-slate-500 bg-slate-500/25 dark:border-slate-400 dark:bg-slate-400/25'
+export const TREND_STROKE = 'stroke-slate-700 dark:stroke-slate-200'
+export const TREND_BAND = 'fill-slate-500/15 dark:fill-slate-300/15'
+export const TREND_SWATCH = 'border-t-2 border-dotted border-slate-700 dark:border-slate-200'
+
+/** "12.0–18.5" (tonnes) */
+export const rangeText = (range: { low: number; high: number }) => `${tonnesText(range.low)}–${tonnesText(range.high)}`
