@@ -10,8 +10,10 @@
   one; add a new key instead.
 
   A few deliberate differences from the template, to make the data usable:
-  - Energy is entered in kWh and water in litres (the template allows any
-    joules/watthours and litres).
+  - Energy is stored in kWh and water in litres (the template allows any
+    joules/watthours and litres). People choose kWh, MWh or GJ for the energy
+    disclosures (SEDG_ENERGY_UNITS): values are shown, entered and printed in
+    that unit and converted to kWh for storing.
   - "Percentage of employees/directors by gender/age" is split into the usual
     groups (women/men, under 30/30-50/over 50) instead of one free number.
   - General information has one extra field, the year's revenue, used only to
@@ -132,6 +134,38 @@ export const SEDG_GENERAL_FIELDS: SedgField[] = [
     optional: true,
   },
 ]
+
+/** The units people can choose for the energy disclosures (E2.1, E2.2); stored values are always kWh */
+export const SEDG_ENERGY_UNITS = ['kWh', 'MWh', 'GJ'] as const
+export type SedgEnergyUnit = (typeof SEDG_ENERGY_UNITS)[number]
+
+export function isSedgEnergyUnit(value: unknown): value is SedgEnergyUnit {
+  return typeof value === 'string' && (SEDG_ENERGY_UNITS as readonly string[]).includes(value)
+}
+
+/** 1 MWh = 1,000 kWh; 1 GJ = 1,000,000 / 3,600 kWh (1 kWh = 3.6 MJ) */
+const KWH_PER: Record<SedgEnergyUnit, number> = { kWh: 1, MWh: 1000, GJ: 1e6 / 3600 }
+
+/** An energy field (stored in kWh, shown in the chosen unit) */
+export const isEnergyField = (field: Pick<SedgField, 'unit'>) => field.unit === KWH
+
+/** A stored kWh value in the chosen unit; rounded to 12 significant digits, so 1.5 GJ reads 1.5 again */
+export const energyFromKwh = (kwh: number, unit: SedgEnergyUnit) => Number((kwh / KWH_PER[unit]).toPrecision(12))
+
+/** A value entered in the chosen unit, as kWh for storing */
+export const energyToKwh = (value: number, unit: SedgEnergyUnit) => Number((value * KWH_PER[unit]).toPrecision(15))
+
+/**
+ * Years named in the disclosure period that aren't the report's year, e.g.
+ * "1 January 2025 to 31 December 2025" in the 2026 report: people may then
+ * think they are filling in 2025. Empty when the text names the report's year
+ * (a financial year like "1 July 2025 to 30 June 2026" is fine in 2026) or no
+ * year at all.
+ */
+export function otherYearsInPeriod(text: string, year: number) {
+  const years = [...new Set([...text.matchAll(/(?<!\d)(?:19|20)\d{2}(?!\d)/g)].map((match) => Number(match[0])))]
+  return years.includes(year) ? [] : years
+}
 
 const energyFields = (prefix: string, signed: boolean): SedgField[] => [
   { key: `${prefix}_renewable`, label: 'Renewable fuel sources', kind: 'quantity', unit: KWH, signed },
@@ -269,7 +303,7 @@ export const SEDG_DISCLOSURES: SedgDisclosure[] = [
     level: 'basic',
     topic: 'Energy',
     title: 'Energy consumption',
-    info: 'Energy used during the year, by source. Electricity is filled in from your electricity entries; convert fuels to kWh with their energy content.',
+    info: 'Energy used during the year, by source. Electricity is filled in from your electricity entries; convert fuels to energy with their energy content. Choose kWh, MWh or GJ under the code.',
     fields: energyFields('e2_1', false),
   },
   {

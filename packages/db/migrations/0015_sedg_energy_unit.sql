@@ -1,0 +1,2 @@
+ALTER TABLE "sedg_reports" ADD COLUMN "energy_unit" text DEFAULT 'kWh' NOT NULL;--> statement-breakpoint
+ALTER TABLE "sedg_reports" ADD CONSTRAINT "sedg_reports_energy_unit_check" CHECK ("sedg_reports"."energy_unit" in ('kWh', 'MWh', 'GJ'));

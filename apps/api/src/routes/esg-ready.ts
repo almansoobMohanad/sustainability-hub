@@ -3,6 +3,7 @@ import { and, eq, sql, type Database } from '@hub/db'
 import { esgReadyReportEdits, esgReadyReports, organizations, users } from '@hub/db/schema'
 import { ESG_FIELDS, ESG_FIELD_QUESTION, ESG_LIMITS, parseEsgValue, type EsgAnswers } from '@hub/shared/esg-ready'
 import { can } from '@hub/shared/permissions'
+import { reportYears } from '@hub/shared/report-years'
 import type { Auth } from '../auth/auth'
 import { requireCompany, type CompanyVariables } from '../auth/require-company'
 import { requireSession } from '../auth/require-session'
@@ -32,7 +33,7 @@ const ReportSchema = z
     answers: z.record(z.string(), ValueSchema),
     /** Filled in until someone enters their own: the company name, the signed-in person's email */
     automatic: z.record(z.string(), z.object({ value: z.string(), note: z.string() })),
-    /** This year, last year and years with a saved questionnaire, newest first */
+    /** This year and the 5 before it, plus older years with a saved questionnaire, newest first */
     years: z.array(z.number().int()),
     updatedAt: z.string().nullable(),
     updatedBy: PersonSchema,
@@ -116,7 +117,7 @@ export function esgReadyRoutes({ db, auth }: { db: Database; auth: Auth }) {
         .where(eq(esgReadyReports.organizationId, companyId)),
     ])
 
-    const years = new Set([currentYear(), currentYear() - 1, year, ...saved.map((row) => row.year)])
+
     return c.json(
       {
         year,
@@ -125,7 +126,11 @@ export function esgReadyRoutes({ db, auth }: { db: Database; auth: Auth }) {
           companyName: { value: company?.name ?? '', note: 'Your company name' },
           userEmail: { value: c.var.user.email, note: 'Your email address' },
         },
-        years: [...years].filter((item) => item <= currentYear()).sort((a, b) => b - a),
+        years: reportYears(
+          saved.map((row) => row.year),
+          year,
+          currentYear(),
+        ),
         updatedAt: report ? report.updatedAt.toISOString() : null,
         updatedBy: report?.editorId ? { id: report.editorId, name: report.editorName ?? '' } : null,
       },

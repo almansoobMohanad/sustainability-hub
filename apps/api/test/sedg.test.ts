@@ -117,7 +117,38 @@ describe('an empty report', () => {
     expect(empty.automatic.companyName.value).toMatch(/^Test Company/)
     // No verified entries in 2023: nothing calculated
     expect(empty.automatic.scope1).toBeUndefined()
-    expect(empty.years).toContain(new Date().getFullYear())
+    expect(empty.energyUnit).toBe('kWh')
+  })
+})
+
+describe('the year menu', () => {
+  test('this year and the 5 before it, plus older years with a saved report; entries alone add none', async () => {
+    const other = await createCompany(api, { template: false })
+    const thisYear = new Date().getFullYear()
+    const recent = Array.from({ length: 6 }, (_, index) => thisYear - index)
+    expect((await report(other.admin, thisYear)).years).toEqual(recent)
+    // The year being looked at (e.g. from a link) is always in it
+    expect((await report(other.admin, 2012)).years).toEqual([...recent, 2012])
+    expect((await other.admin.patch('/v1/reports/sedg/2015', { answers: { gen_headquarters: 'Ipoh' } })).status).toBe(200)
+    expect((await report(other.admin, thisYear)).years).toEqual([...recent, 2015])
+  })
+})
+
+describe('the energy unit', () => {
+  const year = 2019
+
+  test('kWh at first; MWh or GJ can be chosen; values stay stored in kWh', async () => {
+    await admin.patch(`/v1/reports/sedg/${year}`, { answers: { e2_1_renewable: 3600 } })
+    const chosen = await manager.patch(`/v1/reports/sedg/${year}`, { energyUnit: 'GJ' })
+    expect(chosen.body).toMatchObject({ energyUnit: 'GJ', level: 'basic' })
+    const saved = await report(admin, year)
+    expect(saved).toMatchObject({ energyUnit: 'GJ', answers: { e2_1_renewable: 3600 } })
+    expect((await admin.patch(`/v1/reports/sedg/${year}`, { energyUnit: 'kJ' })).status).toBe(400)
+    // Saving answers or the level keeps the unit
+    await admin.patch(`/v1/reports/sedg/${year}`, { level: 'intermediate', answers: { e2_1_renewable: 7200 } })
+    expect((await report(admin, year)).energyUnit).toBe('GJ')
+    const { body } = await admin.get(`/v1/reports/sedg/${year}/history`)
+    expect(body.items.flatMap((item: { changed: string[] }) => item.changed)).toContain('Energy unit')
   })
 })
 
@@ -207,6 +238,7 @@ describe('saving', () => {
     expect((await save({ gen_headquarters: '   ' })).status).toBe(400)
     expect((await admin.patch(`/v1/reports/sedg/${year}`, {})).status).toBe(400)
     expect((await admin.patch(`/v1/reports/sedg/${year}`, { level: 'expert' })).status).toBe(400)
+    expect((await admin.patch(`/v1/reports/sedg/${year}`, { energyUnit: 'kJ' })).status).toBe(400)
     // A reduction may be negative (emissions went up)
     expect((await save({ e2_2_electricity: -5 })).status).toBe(200)
   })

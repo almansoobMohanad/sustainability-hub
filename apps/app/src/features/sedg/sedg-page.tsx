@@ -9,6 +9,7 @@ import { toast } from '@hub/ui/components/sonner'
 import { cn } from '@hub/ui/lib/utils'
 import { can } from '@hub/shared/permissions'
 import {
+  SEDG_ENERGY_UNITS,
   SEDG_GENERAL_FIELDS,
   SEDG_LEVELS,
   SEDG_LEVEL_LABELS,
@@ -16,7 +17,10 @@ import {
   SEDG_PILLAR_LABELS,
   disclosuresFor,
   isDisclosureComplete,
+  isEnergyField,
+  otherYearsInPeriod,
   type SedgDisclosure,
+  type SedgEnergyUnit,
   type SedgLevel,
   type SedgPillar,
   type SedgValue,
@@ -129,8 +133,9 @@ function ReportForm({ report, companyId }: { report: SedgReport; companyId: stri
   return (
     <>
       <PageTitle
-        title="SEDG disclosure"
-        info="Capital Markets Malaysia's Simplified ESG Disclosure Guide (version 2): a short ESG report for customers, banks and investors. Choose a level, fill in its disclosures (figures from your verified entries are calculated for you) and download the PDF. Changes save automatically; Members can't see this report."
+        // The year in the title: the menu on the right picks which year's report this is (manager's feedback 2026-12-09)
+        title={`SEDG disclosure ${report.year}`}
+        info="Capital Markets Malaysia's Simplified ESG Disclosure Guide (version 2): a short ESG report for customers, banks and investors. One report per calendar year: choose the year on the right, then a level, fill in its disclosures (figures from your verified entries of that year are calculated for you) and download the PDF. Changes save automatically; Members can't see this report."
         actions={
           <>
             <Button asChild variant="ghost" size="sm" className="h-10 rounded-full">
@@ -143,7 +148,7 @@ function ReportForm({ report, companyId }: { report: SedgReport; companyId: stri
               value={String(report.year)}
               onValueChange={(value) => void navigate({ to: '/reports/sedg', search: { year: Number(value) } })}
             >
-              <SelectTrigger aria-label="Year" className="rounded-full data-[size=default]:h-10">
+              <SelectTrigger aria-label="Report year" className="rounded-full data-[size=default]:h-10">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -202,6 +207,7 @@ function ReportForm({ report, companyId }: { report: SedgReport; companyId: stri
                   onChange={autosave.change}
                   onDiscard={autosave.discard}
                   onBlur={() => void autosave.flush()}
+                  warning={field.key === 'gen_disclosure_period' ? (text) => periodWarning(text, report.year) : undefined}
                 />
               ))}
             </div>
@@ -220,6 +226,7 @@ function ReportForm({ report, companyId }: { report: SedgReport; companyId: stri
                       report={report}
                       complete={isDisclosureComplete(disclosure, hasValue)}
                       autosave={autosave}
+                      onEnergyUnit={(unit) => autosave.changeSetting('energyUnit', unit)}
                     />
                   ))}
               </div>
@@ -229,6 +236,13 @@ function ReportForm({ report, companyId }: { report: SedgReport; companyId: stri
       </div>
     </>
   )
+}
+
+/** A disclosure period naming another year than the report's: people may think they are filling in that year */
+function periodWarning(text: string, year: number) {
+  const other = otherYearsInPeriod(text, year)
+  if (other.length === 0) return null
+  return `This says ${other.join(' and ')}, but this is the ${year} report. To fill in ${other[0]}, choose ${other[0]} in the year menu at the top.`
 }
 
 /** Basic / Intermediate / Advanced: a segmented control (native radio buttons, keyboard friendly) */
@@ -325,13 +339,16 @@ function DisclosureRow({
   report,
   complete,
   autosave,
+  onEnergyUnit,
 }: {
   disclosure: SedgDisclosure
   report: SedgReport
   complete: boolean
   autosave: Autosave<SedgValue>
+  onEnergyUnit: (unit: SedgEnergyUnit) => void
 }) {
   const titleId = `sedg-${disclosure.code}`
+  const energy = disclosure.fields.some(isEnergyField)
   return (
     <section aria-labelledby={titleId} className="grid gap-x-10 gap-y-4 py-6 lg:grid-cols-[13rem_minmax(0,1fr)]">
       <div className="flex flex-col gap-1.5 self-start">
@@ -352,20 +369,60 @@ function DisclosureRow({
         <span className="text-sm text-muted-foreground">
           {disclosure.topic} · {disclosure.title}
         </span>
+        {energy ? <EnergyUnitSelect code={disclosure.code} unit={report.energyUnit} onChange={onEnergyUnit} /> : null}
       </div>
       <div className="grid min-w-0 gap-x-6 gap-y-5 sm:grid-cols-2">
         {disclosure.fields.map((field) => (
           <SedgFieldInput
-            key={field.key}
+            // A new energy unit starts the fields again, so they show their values in it
+            key={isEnergyField(field) ? `${field.key}:${report.energyUnit}` : field.key}
             field={field}
             stored={report.answers[field.key]}
             figure={field.auto ? report.automatic[field.auto] : undefined}
             onChange={autosave.change}
             onDiscard={autosave.discard}
             onBlur={() => void autosave.flush()}
+            energyUnit={report.energyUnit}
           />
         ))}
       </div>
     </section>
+  )
+}
+
+/**
+ * The unit of the energy disclosures (E2.1 and E2.2 share it; the manager's
+ * feedback 2026-12-09: the template allows joules and watt-hours). Values are
+ * stored in kWh, so switching only changes how they read and print.
+ */
+function EnergyUnitSelect({
+  code,
+  unit,
+  onChange,
+}: {
+  code: string
+  unit: SedgEnergyUnit
+  onChange: (unit: SedgEnergyUnit) => void
+}) {
+  return (
+    <span className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
+      <label htmlFor={`sedg-${code}-unit`}>Unit</label>
+      <Select value={unit} onValueChange={(value) => onChange(value as SedgEnergyUnit)}>
+        <SelectTrigger id={`sedg-${code}-unit`} size="sm" className="rounded-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {SEDG_ENERGY_UNITS.map((option) => (
+            <SelectItem key={option} value={option}>
+              {option}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <InfoTip label="About the energy unit">
+        One unit for both energy disclosures (E2.1 and E2.2), in the page and the PDF. Changing it converts the figures already
+        entered: 1 MWh = 1,000 kWh, 1 GJ = 277.78 kWh.
+      </InfoTip>
+    </span>
   )
 }

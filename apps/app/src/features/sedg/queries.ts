@@ -1,5 +1,5 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
-import type { SedgAnswers, SedgAutoFigure, SedgLevel, SedgValue } from '@hub/shared/sedg'
+import type { SedgAnswers, SedgAutoFigure, SedgEnergyUnit, SedgLevel, SedgValue } from '@hub/shared/sedg'
 import { api } from '@/lib/api'
 import { reportHistoryQueryOptions, type Person } from '../reports/queries'
 
@@ -14,6 +14,8 @@ export type SedgFigure = { value: SedgValue; note: string }
 export type SedgReport = {
   year: number
   level: SedgLevel
+  /** The unit energy is shown in; stored values and figures are kWh */
+  energyUnit: SedgEnergyUnit
   answers: SedgAnswers
   automatic: Partial<Record<SedgAutoFigure, SedgFigure>>
   baselineYear: number | null
@@ -22,9 +24,9 @@ export type SedgReport = {
   updatedBy: Person
 }
 
-export type SedgSaved = { updatedAt: string; updatedBy: Person; level: SedgLevel }
+export type SedgSaved = { updatedAt: string; updatedBy: Person; level: SedgLevel; energyUnit: SedgEnergyUnit }
 
-export type SedgChanges = { level?: SedgLevel; answers?: Record<string, SedgValue | null> }
+export type SedgChanges = { level?: SedgLevel; energyUnit?: SedgEnergyUnit; answers?: Record<string, SedgValue | null> }
 
 const reportKey = (companyId: string, year: number) => ['company', companyId, 'sedg', year] as const
 
@@ -70,9 +72,10 @@ export function applyChanges(
       else answers[key] = value
     }
     const level = saved?.level ?? changes.level ?? report.level
+    const energyUnit = saved?.energyUnit ?? changes.energyUnit ?? report.energyUnit
     return saved
-      ? { ...report, answers, level, updatedAt: saved.updatedAt, updatedBy: saved.updatedBy }
-      : { ...report, answers, level }
+      ? { ...report, answers, level, energyUnit, updatedAt: saved.updatedAt, updatedBy: saved.updatedBy }
+      : { ...report, answers, level, energyUnit }
   })
   void queryClient.invalidateQueries({ queryKey: [...reportKey(companyId, year), 'history'] })
 }
