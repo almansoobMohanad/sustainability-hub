@@ -6,6 +6,7 @@ import {
   CirclePlus,
   ClipboardCheck,
   FileText,
+  Goal,
   LayoutDashboard,
   ListChecks,
   Rows3,
@@ -46,6 +47,11 @@ export const appNav: AppNavGroup[] = [
       { label: 'Add emissions', to: '/emissions/new', icon: CirclePlus },
       { label: 'Entries', to: '/emissions', icon: Rows3, badge: 'pending-entries' },
     ],
+  },
+  {
+    label: 'Reduction',
+    // Everyone: Members read the targets; Admins and Managers set them
+    items: [{ label: 'Targets', to: '/reduction/targets', icon: Goal }],
   },
   {
     label: 'Reports',
