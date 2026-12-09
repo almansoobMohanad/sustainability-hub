@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
+  estimateYear,
+  fitTrend,
   plannedPercent,
   presetMatches,
   presetValues,
@@ -9,6 +11,10 @@ import {
   suggestedTargetName,
   targetProblem,
   targetStatus,
+  trendAt,
+  trendOutlook,
+  trendReachYear,
+  trendYearlyPercent,
   yearlyPercent,
   type TargetInput,
 } from './targets'
@@ -168,5 +174,88 @@ describe('checks', () => {
     expect(problem({ milestones: Array.from({ length: 6 }, (_, i) => ({ year: 2023 + i, reductionPercent: i + 1 })) })).toBe(
       'milestones',
     )
+  })
+})
+
+describe('projections', () => {
+  test("this year's estimate scales last year's other months by this year so far", () => {
+    // Jan-Mar: 300 now against 400 last year (25% less); last year's other months 1,200 -> 900
+    expect(estimateYear({ soFarKg: 300, sameMonthsLastYearKg: 400, lastYearKg: 1_600 })).toBeCloseTo(1_200, 9)
+    // A complete year so far is the estimate itself
+    expect(estimateYear({ soFarKg: 1_500, sameMonthsLastYearKg: 1_600, lastYearKg: 1_600 })).toBeCloseTo(1_500, 9)
+    // Nothing to compare with: no estimate
+    expect(estimateYear({ soFarKg: 300, sameMonthsLastYearKg: 0, lastYearKg: 1_600 })).toBeNull()
+  })
+
+  test('a trend needs three years above zero and fits a steady rate', () => {
+    expect(fitTrend([])).toBeNull()
+    expect(fitTrend([{ year: 2022, value: 100 }, { year: 2023, value: 90 }])).toBeNull()
+    expect(
+      fitTrend([
+        { year: 2022, value: 100 },
+        { year: 2023, value: 0 },
+        { year: 2024, value: 81 },
+      ]),
+    ).toBeNull()
+
+    // 10% less every year
+    const exact = fitTrend([
+      { year: 2022, value: 100 },
+      { year: 2023, value: 90 },
+      { year: 2024, value: 81 },
+    ])!
+    expect(trendYearlyPercent(exact)).toBeCloseTo(-10, 9)
+    // On a perfect rate the range has no width
+    const later = trendAt(exact, 2027)
+    expect(later.value).toBeCloseTo(81 * 0.9 ** 3, 9)
+    expect(later.low).toBeCloseTo(later.value, 9)
+    expect(later.high).toBeCloseTo(later.value, 9)
+    // A rate never reaches zero
+    expect(trendAt(exact, 2100).value).toBeGreaterThan(0)
+  })
+
+  test("the range widens with scatter and with distance from the years it's fitted on", () => {
+    const fit = fitTrend([
+      { year: 2021, value: 100 },
+      { year: 2022, value: 96 },
+      { year: 2023, value: 82 },
+      { year: 2024, value: 80 },
+    ])!
+    const near = trendAt(fit, 2025)
+    const far = trendAt(fit, 2030)
+    expect(near.low).toBeLessThan(near.value)
+    expect(near.high).toBeGreaterThan(near.value)
+    expect(far.high / far.low).toBeGreaterThan(near.high / near.low)
+    // 4 points = 2 degrees of freedom: t = 1.886, on the logarithms
+    const margin = 1.886 * fit.error * Math.sqrt(1 + 1 / 4 + (2025 - 2022.5) ** 2 / 5)
+    expect(Math.log(near.high / near.value)).toBeCloseTo(margin, 9)
+    expect(Math.log(near.value / near.low)).toBeCloseTo(margin, 9)
+  })
+
+  test('when the trend gets to the target, and whether the range is clear', () => {
+    const falling = fitTrend([
+      { year: 2022, value: 100 },
+      { year: 2023, value: 90 },
+      { year: 2024, value: 81 },
+    ])!
+    expect(trendReachYear(falling, 55, 2026)).toBe(2028) // 2026: 65.6, 2027: 59.0, 2028: 53.1
+    expect(trendReachYear(falling, 70, 2026)).toBe(2026) // already below
+    expect(trendReachYear(falling, 0, 2026)).toBeNull() // a rate never gets to zero
+    const rising = fitTrend([
+      { year: 2022, value: 80 },
+      { year: 2023, value: 90 },
+      { year: 2024, value: 100 },
+    ])!
+    expect(trendReachYear(rising, 50, 2026)).toBeNull()
+    const slow = fitTrend([
+      { year: 2022, value: 100 },
+      { year: 2023, value: 99.99 },
+      { year: 2024, value: 99.98 },
+    ])!
+    expect(trendReachYear(slow, 10, 2026)).toBeNull() // only after 2100
+
+    expect(trendOutlook({ low: 10, high: 19 }, 20)).toBe('reaches')
+    expect(trendOutlook({ low: 21, high: 30 }, 20)).toBe('misses')
+    expect(trendOutlook({ low: 15, high: 25 }, 20)).toBe('unclear')
   })
 })

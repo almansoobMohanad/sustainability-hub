@@ -321,6 +321,107 @@ export function targetStatus(target: TargetPath, latest: { year: number; reducti
 export const progressShare = (reachedPercent: number, targetPercent: number) =>
   Math.min(1, Math.max(0, reachedPercent / targetPercent))
 
+/*
+  Projections: where a target is heading.
+
+  This year's estimate: the verified months so far, plus last year's other
+  months scaled by how this year compares with the same months of last year.
+  So a company that emits more in summer isn't judged by a winter start, and
+  entries that arrive late don't count as a cut (the old app divided by the
+  day of the year).
+
+  The trend: a steady rate of change (a straight line through the logarithms
+  of the complete years, least squares), with an 80% prediction range that
+  widens the further it reaches. A rate never goes below zero, where a
+  straight line in tonnes would (and would claim "zero emissions by 2029").
+  With few years the range is wide on purpose: it says how little a short
+  history tells.
+*/
+
+/** At least this many complete years before a trend is drawn */
+export const TREND_MIN_YEARS = 3
+
+/** Two-sided 80% Student t values for 1-30 degrees of freedom (then the normal 1.282) */
+const T80 = [
+  3.078, 1.886, 1.638, 1.533, 1.476, 1.44, 1.415, 1.397, 1.383, 1.372, 1.363, 1.356, 1.35, 1.345, 1.341, 1.337, 1.333, 1.33, 1.328, 1.325,
+  1.323, 1.321, 1.319, 1.318, 1.316, 1.315, 1.314, 1.313, 1.311, 1.31,
+]
+const t80 = (degrees: number) => T80[degrees - 1] ?? 1.282
+
+/** A fitted trend, on the logarithm of the yearly values */
+export type TrendFit = {
+  /** Change of the logarithm per year */
+  slope: number
+  /** The fitted logarithm at `meanYear` */
+  mean: number
+  meanYear: number
+  count: number
+  /** Residual standard error (of the logarithms) */
+  error: number
+  /** Sum of squared year distances from meanYear */
+  spread: number
+}
+
+/** A steady rate through the yearly values above zero; null with fewer than TREND_MIN_YEARS such years */
+export function fitTrend(points: readonly { year: number; value: number }[]): TrendFit | null {
+  const logs = points.filter((point) => point.value > 0).map((point) => ({ year: point.year, value: Math.log(point.value) }))
+  const count = logs.length
+  if (count < TREND_MIN_YEARS) return null
+  const meanYear = logs.reduce((sum, point) => sum + point.year, 0) / count
+  const mean = logs.reduce((sum, point) => sum + point.value, 0) / count
+  let spread = 0
+  let product = 0
+  for (const point of logs) {
+    spread += (point.year - meanYear) ** 2
+    product += (point.year - meanYear) * (point.value - mean)
+  }
+  if (spread === 0) return null
+  const slope = product / spread
+  const squares = logs.reduce((sum, point) => sum + (point.value - (mean + slope * (point.year - meanYear))) ** 2, 0)
+  return { slope, mean, meanYear, count, error: Math.sqrt(squares / (count - 2)), spread }
+}
+
+/** The trend's change per year in percent (negative = falling) */
+export const trendYearlyPercent = (fit: TrendFit) => (Math.exp(fit.slope) - 1) * 100
+
+/** The trend's value in a year with its 80% range */
+export function trendAt(fit: TrendFit, year: number) {
+  const log = fit.mean + fit.slope * (year - fit.meanYear)
+  const margin = t80(fit.count - 2) * fit.error * Math.sqrt(1 + 1 / fit.count + (year - fit.meanYear) ** 2 / fit.spread)
+  return { value: Math.exp(log), low: Math.exp(log - margin), high: Math.exp(log + margin) }
+}
+
+/**
+ * The first year from `fromYear` in which the trend is at or below the target
+ * value; null when it doesn't go down, the target is zero, or it only gets
+ * there after 2100.
+ */
+export function trendReachYear(fit: TrendFit, targetValue: number, fromYear: number) {
+  if (trendAt(fit, fromYear).value <= targetValue) return fromYear
+  if (fit.slope >= 0 || targetValue <= 0) return null
+  const year = Math.ceil(fit.meanYear + (Math.log(targetValue) - fit.mean) / fit.slope - 1e-9)
+  return year <= TARGET_LIMITS.lastYear ? Math.max(fromYear, year) : null
+}
+
+/** Whether the trend's range in the target year lies below the target, above it, or across it */
+export type TrendOutlook = 'reaches' | 'misses' | 'unclear'
+export function trendOutlook(range: { low: number; high: number }, targetValue: number): TrendOutlook {
+  if (range.high <= targetValue) return 'reaches'
+  if (range.low > targetValue) return 'misses'
+  return 'unclear'
+}
+
+/**
+ * This year's whole-year estimate in kg: the months so far plus last year's
+ * other months, scaled by this year against the same months of last year.
+ * Null when last year's same months had nothing to compare with.
+ */
+export function estimateYear({ soFarKg, sameMonthsLastYearKg, lastYearKg }: { soFarKg: number; sameMonthsLastYearKg: number; lastYearKg: number }) {
+  if (!(sameMonthsLastYearKg > 0)) return null
+  const ratio = soFarKg / sameMonthsLastYearKg
+  return soFarKg + Math.max(0, lastYearKg - sameMonthsLastYearKg) * ratio
+}
+
 export type MetricInput = { name: string; unit: string }
 
 export function metricProblem(input: MetricInput): { field: keyof MetricInput; message: string } | null {
