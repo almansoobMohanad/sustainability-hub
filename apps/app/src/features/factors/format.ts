@@ -56,8 +56,8 @@ export function factorSourceText(
     const from = `Your company's own factor for ${factor.year}${factor.reference ? ` (${factor.reference})` : ''}.`
     if (factor.year === year) return from
     return factor.year < year
-      ? `${from} It keeps applying to later years, also instead of newer built-in factors, until you add a newer own factor.`
-      : `${from} There is no earlier one, so it is used for ${year} too.`
+      ? `${from} No factor, own or built-in, is closer to ${year}, so the latest earlier one is used.`
+      : `${from} There is no factor for ${year} or earlier, so the earliest one is used.`
   }
   const from = `${FACTOR_ORIGIN_TITLES[factor.origin]}, ${factor.year}.`
   if (factor.year === year) return from

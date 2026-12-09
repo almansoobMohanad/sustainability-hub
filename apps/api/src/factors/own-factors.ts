@@ -269,6 +269,29 @@ export async function archivedSources(db: Database, companyId: string) {
     .orderBy(asc(emissionSources.scope), asc(emissionSources.category), asc(emissionSources.name))
 }
 
+/**
+ * The categories and units the company's own sources use (archived ones too),
+ * for the suggestions in "Create own source" (manager's feedback 2026-12-09:
+ * a new category or unit had to be typed again for the next source). Small:
+ * at most 300 own sources.
+ */
+export async function ownSourceNames(db: Database, companyId: string) {
+  const [categories, units] = await Promise.all([
+    db
+      .selectDistinct({ scope: emissionSources.scope, category: emissionSources.category })
+      .from(emissionSources)
+      .where(eq(emissionSources.organizationId, companyId))
+      .orderBy(asc(emissionSources.scope), asc(emissionSources.category)),
+    db
+      .selectDistinct({ unit: companyFactors.unit })
+      .from(companyFactors)
+      .innerJoin(emissionSources, eq(emissionSources.id, companyFactors.sourceId))
+      .where(and(eq(companyFactors.organizationId, companyId), eq(emissionSources.organizationId, companyId)))
+      .orderBy(asc(companyFactors.unit)),
+  ])
+  return { categories: categories as { scope: 1 | 2 | 3; category: string }[], units: units.map((row) => row.unit) }
+}
+
 /** One source's own values and (for comparison) its built-in factors of every year, newest first */
 export async function sourceFactors(db: Database, companyId: string, sourceId: string) {
   const source = await findSource(db, companyId, sourceId)

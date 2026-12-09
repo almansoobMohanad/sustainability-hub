@@ -9,6 +9,7 @@ import {
   createOwnSource,
   deleteOwnSource,
   factorHistory,
+  ownSourceNames,
   removeOwnValue,
   renameOwnSource,
   setOwnValues,
@@ -24,6 +25,7 @@ import { errorResponse, forbidden } from './common'
   checks the session and the company.
 
     GET    /api/v1/company/own-sources/archived                      own sources not tracked any more (max 300)
+    GET    /api/v1/company/own-sources/names                         categories and units the own sources use
     POST   /api/v1/company/own-sources                               Admin, Manager: add a source with its first factor
     PATCH  /api/v1/company/own-sources/{sourceId}                    Admin, Manager: rename
     DELETE /api/v1/company/own-sources/{sourceId}                    Admin, Manager: delete (only without entries)
@@ -164,6 +166,29 @@ const archivedRoute = createRoute({
   },
 })
 
+const namesRoute = createRoute({
+  method: 'get',
+  path: '/v1/company/own-sources/names',
+  tags: ['Company'],
+  summary: "The categories and units the company's own sources use (archived ones too)",
+  description: 'Suggestions for the next own source, next to the built-in categories.',
+  responses: {
+    200: {
+      description: 'Sorted; at most one category per scope and name',
+      ...json(
+        z
+          .object({
+            categories: z.array(z.object({ scope: z.number().int().min(1).max(3), category: z.string() })),
+            units: z.array(z.string()),
+          })
+          .openapi('OwnSourceNames'),
+      ),
+    },
+    401: errors[401],
+    403: errors[403],
+  },
+})
+
 const createSourceRoute = createRoute({
   method: 'post',
   path: '/v1/company/own-sources',
@@ -218,7 +243,7 @@ const setFactorRoute = createRoute({
   tags: ['Company'],
   summary: 'Set your own factor for a unit and year, or several years (Admin, Manager)',
   description:
-    'Adds the value, or replaces the one for the same unit and year. It applies from that year on, until a newer own value. `otherYears` adds more years with the same reference and notes, in one go. Existing entries never change.',
+    'Adds the value, or replaces the one for the same unit and year. It is used for that year, and for years without a value when it is the closest (factor-values.ts). `otherYears` adds more years with the same reference and notes, in one go. Existing entries never change.',
   request: {
     params: sourceParam,
     body: json(ValueSchema.extend({ unit: text(LIMITS.unitLength, 'Enter a unit'), otherYears: OtherYearsSchema })),
@@ -277,6 +302,7 @@ export function registerCompanyFactorRoutes(
   { db, maxTracked }: { db: Database; maxTracked: number },
 ) {
   app.openapi(archivedRoute, async (c) => c.json({ sources: await archivedSources(db, c.var.company.id) }, 200))
+  app.openapi(namesRoute, async (c) => c.json(await ownSourceNames(db, c.var.company.id), 200))
 
   app.openapi(createSourceRoute, async (c) => {
     if (!can(c.var.company.role, 'sources', 'update')) return c.json(forbidden, 403)

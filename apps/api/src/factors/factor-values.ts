@@ -1,20 +1,21 @@
 import { z } from '@hono/zod-openapi'
-import { and, eq, inArray, or, sql, type Database } from '@hub/db'
-import { companyFactors, emissionFactors, emissionSources, factorSets } from '@hub/db/schema'
-import { FACTOR_ORIGINS, isFactorOrigin, type FactorOrigin } from '@hub/shared/factors'
+import { and, eq, inArray, sql, type Database } from '@hub/db'
+import { companyFactors, emissionFactors, factorSets } from '@hub/db/schema'
+import { FACTOR_ORIGINS, isFactorOrigin, valueForYear, type FactorOrigin } from '@hub/shared/factors'
 
 /*
   "What is the factor for this source, for reporting year Y?" The ONE place
   that decides it: forms, imports, entries and the source lists all ask here.
 
-  1. The company's OWN value for the source + unit, if it has one for year Y or
-     earlier (the latest of those): an own value applies from its year on, until
-     a newer own value. Years before the first own value keep the built-in
-     factor. (A company's own source has no built-in factor, so for it the
-     earliest own value also covers the years before it.)
-  2. Otherwise the built-in factor of year Y. If that year has none (not
-     published yet, or no longer published), the latest EARLIER year; only if
-     there is none, the earliest later one.
+  The CLOSEST YEAR wins, among the company's OWN values and the built-in
+  factors of the source + unit together (manager's feedback 2026-12-09: own
+  2017-2021 with built-in 2022-2024 used own 2021 for 2023, and built-in 2022
+  for 2016):
+  1. a value for year Y itself, the company's own before the built-in one;
+  2. otherwise the latest EARLIER year (not published yet, or no longer
+     published); an own value wins a tie;
+  3. only if there is none, the earliest LATER year; an own value wins a tie.
+  (A company's own source has no built-in factor, so only its own values count.)
 
   Where the value comes from and its year are always returned (and stored with
   entries), so the app never hides a fallback. Own values are looked up for ONE
@@ -86,7 +87,7 @@ async function builtInValues(db: Database, sourceIds: string[], year: number) {
     )
 }
 
-/** One company's own values that apply in year Y */
+/** One company's own value per source + unit that is closest to year Y (the same order as builtInValues) */
 async function ownValues(db: Database, companyId: string, sourceIds: string[], year: number) {
   return db
     .selectDistinctOn([companyFactors.sourceId, companyFactors.unit], {
@@ -97,15 +98,7 @@ async function ownValues(db: Database, companyId: string, sourceIds: string[], y
       reference: companyFactors.reference,
     })
     .from(companyFactors)
-    .innerJoin(emissionSources, eq(emissionSources.id, companyFactors.sourceId))
-    .where(
-      and(
-        eq(companyFactors.organizationId, companyId),
-        inArray(companyFactors.sourceId, sourceIds),
-        // Later years count only for the company's own sources (a built-in source has its own factor until then)
-        or(sql`${companyFactors.year} <= ${year}`, eq(emissionSources.organizationId, companyId)),
-      ),
-    )
+    .where(and(eq(companyFactors.organizationId, companyId), inArray(companyFactors.sourceId, sourceIds)))
     .orderBy(
       companyFactors.sourceId,
       companyFactors.unit,
@@ -127,15 +120,20 @@ export async function factorValuesFor(db: Database, companyId: string | null, so
     builtInValues(db, sourceIds, year),
     companyId ? ownValues(db, companyId, sourceIds, year) : [],
   ])
-  for (const { sourceId, ...value } of own) {
-    bySource.set(sourceId, [...(bySource.get(sourceId) ?? []), { ...value, origin: 'company' }])
+  // Each query gave the closest value of its kind; per source + unit the closer of
+  // the two wins. Own values come first, so they win ties (valueForYear keeps the first).
+  const candidates = new Map<string, Map<string, FactorValue[]>>()
+  const add = (sourceId: string, value: FactorValue) => {
+    const byUnit = candidates.get(sourceId) ?? new Map<string, FactorValue[]>()
+    byUnit.set(value.unit, [...(byUnit.get(value.unit) ?? []), value])
+    candidates.set(sourceId, byUnit)
   }
-  for (const { sourceId, library, ...value } of builtIn) {
-    const values = bySource.get(sourceId) ?? []
-    if (values.some((existing) => existing.unit === value.unit)) continue // the company's own value wins
-    bySource.set(sourceId, [...values, { ...value, origin: originOf(library), reference: null }])
+  for (const { sourceId, ...value } of own) add(sourceId, { ...value, origin: 'company' })
+  for (const { sourceId, library, ...value } of builtIn) add(sourceId, { ...value, origin: originOf(library), reference: null })
+  for (const [sourceId, byUnit] of candidates) {
+    const values = [...byUnit.values()].map((options) => valueForYear(options, year)!)
+    bySource.set(sourceId, values.sort((a, b) => unitRank(a.unit) - unitRank(b.unit)))
   }
-  for (const values of bySource.values()) values.sort((a, b) => unitRank(a.unit) - unitRank(b.unit))
   return bySource
 }
 

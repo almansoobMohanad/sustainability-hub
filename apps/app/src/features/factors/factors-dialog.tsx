@@ -141,8 +141,8 @@ function OwnValues({
           <InfoTip label="About your own factors">
             <span>
               {source.own
-                ? 'Each factor is used from its year on, until a newer one. The first one is also used for earlier years.'
-                : 'Each factor replaces the built-in one from its year on, until a newer one. Earlier years keep the built-in factor.'}
+                ? 'Each factor is used for its own year. A year without one uses the latest earlier factor, or the earliest one.'
+                : 'Each factor replaces the built-in one of its year. A year without either uses the closest earlier factor, own or built-in, or the earliest one.'}
             </span>
             <span>They are used for new entries. Existing entries keep the factor they were calculated with.</span>
           </InfoTip>
@@ -168,8 +168,10 @@ function OwnValues({
                 <p className="text-xs font-medium">
                   {yearsCovered(
                     value.year,
-                    values.filter((other) => other.unit === value.unit).map((other) => other.year),
-                    source.own,
+                    // Every other value of the unit, own and built-in: the closest year wins
+                    [...values.filter((other) => other !== value), ...data.builtIn]
+                      .filter((other) => other.unit === value.unit)
+                      .map((other) => other.year),
                   )}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{value.reference}</p>
@@ -218,13 +220,10 @@ function BuiltInValues({ data, defaultUnit }: { data: SourceFactors; defaultUnit
   const units = data.units
   const [unit, setUnit] = useState(defaultUnit && units.includes(defaultUnit) ? defaultUnit : units[0])
   const rows = data.builtIn.filter((value) => value.unit === unit)
-  // An own factor replaces the built-in ones from its year on (manager's feedback
-  // 2026-12-07: say which ones, so "Own 2021" on 2025 isn't a surprise)
+  // An own factor replaces the built-in one of the SAME year (the closest year
+  // wins, and own wins a tie): say which ones aren't used
   const own = data.values.filter((value) => value.unit === unit)
-  const ownInUseFor = (year: number) =>
-    own
-      .filter((value) => value.year <= year)
-      .reduce<OwnValue | undefined>((best, value) => (!best || value.year > best.year ? value : best), undefined)
+  const ownInUseFor = (year: number) => own.find((value) => value.year === year)
   return (
     <section aria-labelledby="built-in-heading">
       <div className="flex min-h-8 items-center justify-between gap-3">
@@ -255,7 +254,7 @@ function BuiltInValues({ data, defaultUnit }: { data: SourceFactors; defaultUnit
                 <span className="text-muted-foreground">{factorLabel(value.origin, value.year)}</span>
                 {replacedBy ? (
                   <span className="block text-xs text-muted-foreground">
-                    Not used: your own {replacedBy.year} factor applies
+                    Not used: you have your own {replacedBy.year} factor
                   </span>
                 ) : null}
               </span>
@@ -375,8 +374,10 @@ function ValueForm({
           {editing ? null : (
             <InfoTip label="How own factors are used">
               <span>
-                Each factor is used from its year until the year of your next one
-                {data.source.own ? ', and the first one also for earlier years.' : '. In those years it replaces the built-in factor.'}
+                Each factor is used for its own year
+                {data.source.own
+                  ? ', and for years without one when it is the closest earlier one (the earliest one also for older years).'
+                  : ', instead of the built-in one. Years without either use the closest earlier factor, own or built-in.'}
               </span>
               <span>Add a row per year, e.g. 2017 to 2021 from one supplier report.</span>
             </InfoTip>
