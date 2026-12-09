@@ -4,8 +4,8 @@ import { month } from '../support/settings'
 /*
   Reduction targets: with a verified entry of last year (a complete year, so
   it can be the base year), set a target from the 1.5 °C preset, find it on
-  the Targets page and the dashboard, open it (chart and table), see it in its
-  history, and archive it again.
+  the Targets page and the dashboard, open it (no trend yet, chart and table),
+  see it in its history, and archive it again.
 */
 const THIS_YEAR = Number(month().slice(0, 4))
 const LAST_YEAR = THIS_YEAR - 1
@@ -52,6 +52,8 @@ test('set a target from verified data, see where it stands, archive it', async (
   await expect(page.getByRole('heading', { level: 2, name: /Scope 1 and 2/ })).toBeVisible()
   await expect(page.getByText(`Base year ${LAST_YEAR}`)).toBeVisible()
   await expect(page.getByRole('group', { name: /verified emissions per year against the target path/ })).toBeVisible()
+  // One complete year: no trend yet, and it says what it needs
+  await expect(page.getByRole('region', { name: 'Trend' })).toContainText('A trend shows once there are 3 complete years')
   await page.getByRole('button', { name: 'Table' }).click()
   await expect(page.getByRole('row').filter({ hasText: `${LAST_YEAR}base` })).toBeVisible()
   await page.getByRole('button', { name: 'History' }).click()
