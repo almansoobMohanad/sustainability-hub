@@ -29,6 +29,7 @@ import { StatusBadge } from '@/features/emissions/status-badge'
 import { SCOPES, SCOPE_INFO, type Scope, type YearSummary } from '@/features/emissions/types'
 import { unitLabel } from '@/features/factors/format'
 import { SummaryCard } from '@/features/summaries/summary-card'
+import { TargetsCard } from '@/features/targets/targets-card'
 import { errorMessage } from '@/lib/api'
 import { formatNumber, formatPeriod, formatTonnes, monthName } from '@/lib/format'
 import { MonthlyScopeChart } from './monthly-scope-chart'
@@ -94,10 +95,15 @@ export function DashboardPage() {
             {errorMessage(summaryQuery.error)}
           </p>
         ) : summary.lastMonthWithData < 0 ? (
-          <EmptyState year={year} />
+          <>
+            <EmptyState year={year} />
+            {/* Targets follow complete years, not the year chosen here, so they show either way */}
+            <TargetsCard companyId={company.id} />
+          </>
         ) : (
           <>
             <TotalsCard summary={summary} />
+            <TargetsCard companyId={company.id} />
             {/* Another year starts fresh: no open dialog, form or ticks from this one */}
             <SummaryCard key={year} companyId={company.id} year={year} role={me.role} />
             <MonthlyCard summary={summary} />
