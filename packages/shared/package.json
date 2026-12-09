@@ -16,7 +16,8 @@
     "./report-years": "./src/report-years.ts",
     "./sedg": "./src/sedg.ts",
     "./sectors": "./src/sectors.ts",
-    "./summaries": "./src/summaries.ts"
+    "./summaries": "./src/summaries.ts",
+    "./targets": "./src/targets.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
