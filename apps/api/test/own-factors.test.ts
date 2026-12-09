@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from 'vitest'
 import { sql } from '@hub/db'
-import { OWN_FACTOR_LIMITS } from '@hub/shared/factors'
+import { GRID_SOURCES, OWN_FACTOR_LIMITS } from '@hub/shared/factors'
 import { addMember, createCompany, createTestApi, storedFactor, type Person, type TestCompany } from './support/test-api'
 
 /*
@@ -186,16 +186,17 @@ describe('an own source', () => {
 })
 
 describe('an own factor for a built-in source', () => {
-  test('replaces the built-in one from its year on; removing it brings that back', async () => {
+  test('replaces the built-in one of its year; other years keep theirs; removing it brings that back', async () => {
     const before = await storedFactor(api, diesel.id, 'litres', 2023)
     const builtIn2025 = await storedFactor(api, diesel.id, 'litres', 2025)
     expect((await setValue(manager, diesel.id, { unit: 'litres', year: 2024, kgCo2ePerUnit: 3.21 })).status).toBe(200)
 
     expect(await factorIn(diesel.id, 'litres', 2023)).toMatchObject({ year: 2023, kgCo2ePerUnit: before, origin: 'uk-ghg', reference: null })
     expect(await factorIn(diesel.id, 'litres', 2024)).toMatchObject({ year: 2024, kgCo2ePerUnit: 3.21, origin: 'company' })
-    expect(await factorIn(diesel.id, 'litres', 2025)).toMatchObject({ year: 2024, kgCo2ePerUnit: 3.21, origin: 'company' })
+    // 2025 has a built-in factor of its own, which is closer than the own 2024 one
+    expect(await factorIn(diesel.id, 'litres', 2025)).toMatchObject({ year: 2025, kgCo2ePerUnit: builtIn2025, origin: 'uk-ghg' })
     // Its other units, and the order of the units, stay the same
-    const source = await sourceIn(admin, diesel.id, 2025)
+    const source = await sourceIn(admin, diesel.id, 2024)
     expect(source!.factors.map((factor) => factor.unit)).toEqual(diesel.factors.map((factor) => factor.unit))
     expect(source!.factors.filter((factor) => factor.origin === 'company')).toHaveLength(1)
 
@@ -287,6 +288,65 @@ describe('several years at once', () => {
   test('Members can only read them', async () => {
     const id = await addSource(admin)
     expect((await setValue(member, id, { year: 2020, otherYears: [{ year: 2021, kgCo2ePerUnit: 1 }] })).status).toBe(403)
+  })
+})
+
+describe('the closest year wins (own and built-in together)', () => {
+  test("the manager's case: own 2017-2021 for the Peninsular grid (built-in 2022-2024)", async () => {
+    const other = await createCompany(api, { template: false })
+    const { rows } = await api.db.execute<{ id: string }>(sql`
+      select id from emission_sources where library_code = ${GRID_SOURCES.peninsular.library} and key = ${GRID_SOURCES.peninsular.key}`)
+    const gridId = rows[0]!.id
+    expect((await other.admin.post('/v1/company/sources', { sources: [{ sourceId: gridId }] })).status).toBe(200)
+    const saved = await other.admin.request('PUT', `/v1/company/sources/${gridId}/factors`, {
+      unit: 'kWh',
+      ...value({ year: 2017, kgCo2ePerUnit: 0.6 }),
+      otherYears: [2018, 2019, 2020, 2021].map((year) => ({ year, kgCo2ePerUnit: Number(`0.${year - 2000}`) })),
+    })
+    expect(saved.body, JSON.stringify(saved.body)).toEqual({ changed: true, saved: 5 })
+    const used = async (year: number) => {
+      const { body } = await other.admin.get(`/v1/company/sources?year=${year}`)
+      const factor = body.sources.find((source: Source) => source.id === gridId).factors[0]
+      return `${factor.origin} ${factor.year}`
+    }
+    expect(await used(2016)).toBe('company 2017') // was the built-in 2022 factor
+    expect(await used(2019)).toBe('company 2019')
+    expect(await used(2022)).toBe('my-grid 2022') // was the own 2021 factor
+    expect(await used(2025)).toBe('my-grid 2024')
+    // An entry stores the factor of that rule
+    const entry = await addEntry(other.admin, gridId, 'kWh', 100, '2023-05')
+    expect(entry).toMatchObject({ factorOrigin: 'my-grid', factorYear: 2023 })
+  })
+
+  test('an own factor still carries on when no built-in factor is closer', async () => {
+    const value2019 = await storedFactor(api, diesel.id, 'litres', 2019)
+    await setValue(admin, diesel.id, { unit: 'litres', year: 2015, kgCo2ePerUnit: 2.2 })
+    // Before 2019 (the first UK year here) the own 2015 is the closest earlier one
+    expect(await factorIn(diesel.id, 'litres', 2017)).toMatchObject({ year: 2015, origin: 'company' })
+    expect(await factorIn(diesel.id, 'litres', 2019)).toMatchObject({ year: 2019, kgCo2ePerUnit: value2019, origin: 'uk-ghg' })
+    for (const { id } of (await factorsOf(diesel.id)).values) await admin.delete(`/v1/company/sources/${diesel.id}/factors/${id}`)
+  })
+})
+
+describe('suggestions for the next own source', () => {
+  test("the categories and units of the company's own sources, archived ones included", async () => {
+    const other = await createCompany(api, { template: false })
+    const reader = await addMember(api, other, 'member', 'Rita Reader')
+    expect((await reader.get('/v1/company/own-sources/names')).body).toEqual({ categories: [], units: [] })
+    await addSource(other.admin, { scope: 3, category: 'Bottled gases', unit: 'cylinders' })
+    const archived = await addSource(other.admin, { scope: 1, category: 'Refills', unit: 'bags' })
+    await addSource(other.admin, { scope: 1, category: 'Refills', unit: 'bags' }) // the same names again: listed once
+    expect((await other.admin.delete(`/v1/company/sources/${archived}`)).status).toBe(204)
+    expect((await reader.get('/v1/company/own-sources/names')).body).toEqual({
+      categories: [
+        { scope: 1, category: 'Refills' },
+        { scope: 3, category: 'Bottled gases' },
+      ],
+      units: ['bags', 'cylinders'],
+    })
+    // Never another company's
+    const theirs = (await outsider.get('/v1/company/own-sources/names')).body
+    expect(JSON.stringify(theirs)).not.toMatch(/Refills|Bottled gases|cylinders|bags/)
   })
 })
 

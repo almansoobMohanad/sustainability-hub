@@ -46,7 +46,7 @@ test('text is stored with single spaces and none at the ends', () => {
   expect(tidyText('  Solar   panels \n supplier ')).toBe('Solar panels supplier')
 })
 
-test('valueForYear: the latest up to the year, else the earliest later one', () => {
+test('valueForYear: that year, else the latest earlier one, else the earliest later one', () => {
   const values = [{ year: 2024 }, { year: 2022 }, { year: 2019 }]
   expect(valueForYear(values, 2026)?.year).toBe(2024)
   expect(valueForYear(values, 2023)?.year).toBe(2022)
@@ -55,12 +55,32 @@ test('valueForYear: the latest up to the year, else the earliest later one', () 
   expect(valueForYear([], 2020)).toBeUndefined()
 })
 
-test('yearsCovered: until the next value; the first value of an own source also covers earlier years', () => {
-  const years = [2024, 2020, 2023]
-  expect(yearsCovered(2020, years, false)).toBe('2020 to 2022')
-  expect(yearsCovered(2020, years, true)).toBe('Up to 2022')
-  expect(yearsCovered(2023, years, true)).toBe('2023 only')
-  expect(yearsCovered(2024, years, true)).toBe('From 2024 on')
-  expect(yearsCovered(2024, [2024], false)).toBe('From 2024 on')
-  expect(yearsCovered(2024, [2024], true)).toBe('All years')
+test("valueForYear: the manager's case (own 2017-2021, built-in 2022-2024); own values first win ties", () => {
+  const own = [2017, 2018, 2019, 2020, 2021].map((year) => ({ year, origin: 'company' }))
+  const builtIn = [2022, 2023, 2024].map((year) => ({ year, origin: 'my-grid' }))
+  const used = (year: number) => {
+    const value = valueForYear([...own, ...builtIn], year)!
+    return `${value.origin} ${value.year}`
+  }
+  expect(used(2016)).toBe('company 2017')
+  expect(used(2019)).toBe('company 2019')
+  expect(used(2022)).toBe('my-grid 2022')
+  expect(used(2026)).toBe('my-grid 2024')
+  expect(valueForYear([{ year: 2022, origin: 'company' }, { year: 2022, origin: 'my-grid' }], 2022)?.origin).toBe('company')
+  expect(valueForYear([{ year: 2020, origin: 'company' }, { year: 2020, origin: 'uk-ghg' }], 2023)?.origin).toBe('company')
+  expect(valueForYear([{ year: 2024, origin: 'company' }, { year: 2024, origin: 'uk-ghg' }], 2010)?.origin).toBe('company')
+})
+
+test('yearsCovered: until the next year with any value; before it too when no value is older', () => {
+  // Own source: only own years
+  expect(yearsCovered(2020, [2024, 2023])).toBe('Up to 2022')
+  expect(yearsCovered(2023, [2020, 2024])).toBe('2023 only')
+  expect(yearsCovered(2024, [2020, 2023])).toBe('From 2024 on')
+  expect(yearsCovered(2024, [])).toBe('All years')
+  // Built-in source: own 2017 and 2021, built-in 2022 to 2024
+  expect(yearsCovered(2017, [2021, 2022, 2023, 2024])).toBe('Up to 2020')
+  expect(yearsCovered(2021, [2017, 2022, 2023, 2024])).toBe('2021 only')
+  // Built-in 2019 to 2026, own 2024 (also a built-in year: the own one wins it)
+  expect(yearsCovered(2024, [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026])).toBe('2024 only')
+  expect(yearsCovered(2027, [2019, 2026])).toBe('From 2027 on')
 })

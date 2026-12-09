@@ -28,6 +28,13 @@ export const archivedSourcesQueryOptions = (companyId: string) =>
     select: (data) => data.sources,
   })
 
+/** The categories and units the company's own sources use, for the suggestions of the next one */
+export const ownSourceNamesQueryOptions = (companyId: string) =>
+  queryOptions({
+    queryKey: [...sourcesKey(companyId), 'names'],
+    queryFn: () => api<{ categories: { scope: Scope; category: string }[]; units: string[] }>('/company/own-sources/names'),
+  })
+
 export type OwnValue = {
   id: string
   unit: string

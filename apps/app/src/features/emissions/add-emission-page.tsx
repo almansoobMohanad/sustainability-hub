@@ -587,6 +587,8 @@ function Result({
         </span>
         <span className="inline-flex items-center gap-1 whitespace-nowrap align-middle">
           {factorLabel(factor.origin, factor.year)} factor
+          {/* Say it when the month's year has no factor of its own (manager's feedback 2026-12-09) */}
+          {factor.year !== year ? `, used for ${year}` : null}
           <InfoTip label="About this emission factor">{factorSourceText(factor, year)}</InfoTip>
         </span>
       </>

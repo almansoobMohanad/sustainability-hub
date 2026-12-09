@@ -19,7 +19,7 @@ test('add an entry, verify it and see it on the dashboard', async ({ page }) => 
   await page.locator('#period').fill(month())
   // The calculation is shown before saving (the factor of that month's year)
   await expect(page.getByText(/t CO2e/).first()).toBeVisible()
-  await expect(page.getByText(/^Malaysia \d{4} factor$/)).toBeVisible()
+  await expect(page.getByText(/^Malaysia \d{4} factor(, used for \d{4})?$/)).toBeVisible()
   await page.getByRole('button', { name: 'Add entry' }).click()
 
   const added = toast(page, 'Entry added')

@@ -85,9 +85,10 @@ export const OWN_FACTOR_LIMITS = {
 } as const
 
 /**
- * The value that applies in a year: the latest one up to it, otherwise the
- * earliest later one. (The API looks values up with the same rule, in SQL:
- * factors/factor-values.ts; the app uses this to compare.)
+ * The value that applies in a year: the one for that year, else the latest
+ * earlier one, else the earliest later one. On a tie the value that comes FIRST
+ * in the list wins, so list own values before built-in ones (the API uses this
+ * in factors/factor-values.ts; the app to compare and explain).
  */
 export function valueForYear<T extends { year: number }>(values: T[], year: number): T | undefined {
   const earlier = values.filter((value) => value.year <= year)
@@ -96,14 +97,15 @@ export function valueForYear<T extends { year: number }>(values: T[], year: numb
 }
 
 /**
- * Which years an own value covers, e.g. "2022 to 2023" or "From 2024 on".
- * `years`: the years of all own values with the same unit (this one included);
- * a company's own source has no built-in factor, so its first value also
- * covers the years before it.
+ * Which years an own value is used for (valueForYear's rule), e.g. "2022 to
+ * 2023", "From 2024 on" or "Up to 2017". `years`: the years of every other
+ * value of the same source and unit, own AND built-in. It applies from its
+ * year until the next year that has any value, and also before it when no
+ * value is older. (An own value always wins its own year.)
  */
-export function yearsCovered(year: number, years: number[], ownSource: boolean) {
+export function yearsCovered(year: number, years: number[]) {
   const next = Math.min(...years.filter((other) => other > year))
-  const first = ownSource && !years.some((other) => other < year)
+  const first = !years.some((other) => other < year)
   if (next === Infinity) return first ? 'All years' : `From ${year} on`
   if (first) return `Up to ${next - 1}`
   return next - 1 === year ? `${year} only` : `${year} to ${next - 1}`

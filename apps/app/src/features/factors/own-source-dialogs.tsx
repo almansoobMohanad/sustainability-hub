@@ -19,6 +19,7 @@ import { COMMON_UNITS, OWN_FACTOR_LIMITS, tidyText } from '@hub/shared/factors'
 import { SCOPES, SCOPE_INFO } from '@/features/emissions/types'
 import { errorMessage } from '@/lib/api'
 import {
+  ownSourceNamesQueryOptions,
   useCreateOwnSource,
   useDeleteOwnSource,
   useRenameOwnSource,
@@ -34,21 +35,42 @@ import { Field, ValueFields } from './value-fields'
   starts empty.
 */
 
-/** Category suggestions: the built-in categories of the scope (any text is allowed) */
+/** Suggestions once each, ignoring capitals (the first spelling is kept) */
+const distinct = (names: string[]) => {
+  const seen = new Set<string>()
+  return names.filter((name) => {
+    const key = name.toLowerCase()
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+/**
+ * Category suggestions: the company's own categories of the scope first (so the
+ * next source can reuse one), then the built-in ones. Any text is allowed.
+ */
 function CategoryInput({
   id,
+  companyId,
   scope,
   value,
   onChange,
   error,
 }: {
   id: string
+  companyId: string
   scope: Scope
   value: string
   onChange: (value: string) => void
   error?: string
 }) {
-  const categories = useQuery(sourceCategoriesQueryOptions(scope))
+  const builtIn = useQuery(sourceCategoriesQueryOptions(scope))
+  const own = useQuery(ownSourceNamesQueryOptions(companyId))
+  const categories = distinct([
+    ...(own.data?.categories ?? []).filter((option) => option.scope === scope).map((option) => option.category),
+    ...(builtIn.data ?? []).map((option) => option.category),
+  ])
   return (
     <>
       <Input
@@ -63,7 +85,7 @@ function CategoryInput({
         {...invalidProps(id, error)}
       />
       <datalist id={`${id}-list`}>
-        {(categories.data ?? []).map(({ category }) => (
+        {categories.map((category) => (
           <option key={category} value={category} />
         ))}
       </datalist>
@@ -76,6 +98,9 @@ type SourceErrors = ValueErrors & Partial<Record<'category' | 'name' | 'unit', s
 export function NewSourceDialog({ companyId, onClose }: { companyId: string; onClose: () => void }) {
   const id = useId()
   const create = useCreateOwnSource(companyId)
+  // Units the company's own sources already use come first, then the common ones
+  const ownNames = useQuery(ownSourceNamesQueryOptions(companyId))
+  const units = distinct([...(ownNames.data?.units ?? []), ...COMMON_UNITS])
   const [scope, setScope] = useState<Scope>(1)
   const [category, setCategory] = useState('')
   const [name, setName] = useState('')
@@ -133,6 +158,7 @@ export function NewSourceDialog({ companyId, onClose }: { companyId: string; onC
             <Field id={`${id}-category`} label="Category" error={errors.category}>
               <CategoryInput
                 id={`${id}-category`}
+                companyId={companyId}
                 scope={scope}
                 value={category}
                 onChange={setCategory}
@@ -166,7 +192,7 @@ export function NewSourceDialog({ companyId, onClose }: { companyId: string; onC
                 {...invalidProps(`${id}-unit`, errors.unit)}
               />
               <datalist id={`${id}-units`}>
-                {COMMON_UNITS.map((option) => (
+                {units.map((option) => (
                   <option key={option} value={option} />
                 ))}
               </datalist>
@@ -252,6 +278,7 @@ export function RenameSourceDialog({
           <Field id={`${id}-category`} label="Category" error={errors.category}>
             <CategoryInput
               id={`${id}-category`}
+              companyId={companyId}
               scope={source.scope}
               value={category}
               onChange={setCategory}

@@ -206,9 +206,8 @@ export const companySources = pgTable(
 
 /*
   A company's own factor values: for its own sources, or instead of a built-in
-  factor. A value applies from its year on, until a newer own value; before it,
-  a built-in source keeps its built-in factor (factors/factor-values.ts in the
-  API). Entries store the value they used, so changing one here never changes
+  factor. The closest year wins among a source's own and built-in values, own
+  first on a tie (factors/factor-values.ts in the API). Entries store the value they used, so changing one here never changes
   past entries.
 */
 export const companyFactors = pgTable(
