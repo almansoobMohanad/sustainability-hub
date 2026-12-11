@@ -39,6 +39,7 @@ import {
 } from './format'
 import { TargetHistorySheet } from './history-sheet'
 import { MetricsDialog } from './metrics-dialog'
+import { PlanSection } from './plan-section'
 import { targetsQueryOptions, useArchiveTarget, type Target } from './queries'
 import { TargetChart } from './target-chart'
 import { TargetDialog } from './target-dialog'
@@ -48,7 +49,8 @@ import { TargetStatusPill } from './target-parts'
 /*
   One target: where it stands, its figures over the years against its path
   (chart or table), this year so far with an estimate for the whole year, the
-  trend of the complete years with its likely range, data gaps that make a year look better
+  trend of the complete years with its likely range, the plan (initiatives
+  against business-as-usual growth, plan-section.tsx), data gaps that make a year look better
   than it is, its milestones and notes. Admins and Managers edit it, update its
   base year figures when they changed, and archive it; Admins delete it.
 
@@ -234,6 +236,8 @@ export function TargetPage({ targetId }: { targetId: string }) {
         <KeyFigures target={target} />
 
         <Overview target={target} thisYear={thisYear} />
+
+        <PlanSection target={target} thisYear={thisYear} />
 
         {missingMetricYears.length ? (
           <Notice icon={<Info className="size-4 text-muted-foreground" aria-hidden />}>
