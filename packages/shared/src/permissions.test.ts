@@ -33,6 +33,8 @@ test('who may do what', () => {
       'certifications:delete',
       'targets:update',
       'targets:delete',
+      'initiatives:update',
+      'initiatives:delete',
     ],
     manager: [
       'emissions:create',
@@ -41,6 +43,7 @@ test('who may do what', () => {
       'reports:update',
       'certifications:update',
       'targets:update',
+      'initiatives:update',
     ],
     member: ['emissions:create'],
   })

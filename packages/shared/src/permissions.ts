@@ -34,7 +34,11 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
  * documents, which everyone in the company can see ('update' = add, change,
  * archive; 'delete' = delete for good, files included); "targets" = the
  * reduction targets and the business metrics they use, which everyone in the
- * company can see ('update' = set, change, archive; 'delete' = for good).
+ * company can see ('update' = set, change, archive; 'delete' = for good);
+ * "initiatives" = the reduction initiatives ('update' = add, change, assign,
+ * cancel; 'delete' = for good). Everyone in the company sees them, and the
+ * people an initiative is assigned to may update its progress whatever their
+ * role (checked by the endpoint, not here).
  */
 export const statements = {
   organization: ['update', 'delete'],
@@ -46,6 +50,7 @@ export const statements = {
   ai: ['manage'],
   certifications: ['update', 'delete'],
   targets: ['update', 'delete'],
+  initiatives: ['update', 'delete'],
 } as const
 
 type Statements = typeof statements
@@ -63,6 +68,7 @@ export const rolePermissions = {
     ai: ['manage'],
     certifications: ['update', 'delete'],
     targets: ['update', 'delete'],
+    initiatives: ['update', 'delete'],
   },
   manager: {
     emissions: ['create', 'verify'],
@@ -70,6 +76,7 @@ export const rolePermissions = {
     reports: ['update'],
     certifications: ['update'],
     targets: ['update'],
+    initiatives: ['update'],
   },
   member: {
     emissions: ['create'],
