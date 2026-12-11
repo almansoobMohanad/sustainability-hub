@@ -29,6 +29,8 @@ import { Route as AppSettingsCompanyRouteImport } from './routes/_app/settings/c
 import { Route as AppSettingsMembersRouteImport } from './routes/_app/settings/members'
 import { Route as AppSettingsSourcesRouteImport } from './routes/_app/settings/sources'
 import { Route as AuthInvitationsInvitationIdRouteImport } from './routes/_auth/invitations/$invitationId'
+import { Route as AppReductionInitiativesIndexRouteImport } from './routes/_app/reduction/initiatives/index'
+import { Route as AppReductionInitiativesInitiativeIdRouteImport } from './routes/_app/reduction/initiatives/$initiativeId'
 import { Route as AppReductionTargetsIndexRouteImport } from './routes/_app/reduction/targets/index'
 import { Route as AppReductionTargetsTargetIdRouteImport } from './routes/_app/reduction/targets/$targetId'
 import { Route as AppReportsIfrsIndexRouteImport } from './routes/_app/reports/ifrs/index'
@@ -133,6 +135,18 @@ const AuthInvitationsInvitationIdRoute =
     path: '/invitations/$invitationId',
     getParentRoute: () => AuthRoute,
   } as any)
+const AppReductionInitiativesIndexRoute =
+  AppReductionInitiativesIndexRouteImport.update({
+    id: '/reduction/initiatives/',
+    path: '/reduction/initiatives/',
+    getParentRoute: () => AppRoute,
+  } as any)
+const AppReductionInitiativesInitiativeIdRoute =
+  AppReductionInitiativesInitiativeIdRouteImport.update({
+    id: '/reduction/initiatives/$initiativeId',
+    path: '/reduction/initiatives/$initiativeId',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppReductionTargetsIndexRoute =
   AppReductionTargetsIndexRouteImport.update({
     id: '/reduction/targets/',
@@ -175,8 +189,10 @@ export interface FileRoutesByFullPath {
   '/settings/sources': typeof AppSettingsSourcesRoute
   '/invitations/$invitationId': typeof AuthInvitationsInvitationIdRoute
   '/emissions/': typeof AppEmissionsIndexRoute
+  '/reduction/initiatives/$initiativeId': typeof AppReductionInitiativesInitiativeIdRoute
   '/reduction/targets/$targetId': typeof AppReductionTargetsTargetIdRoute
   '/reports/ifrs/$year': typeof AppReportsIfrsYearRoute
+  '/reduction/initiatives/': typeof AppReductionInitiativesIndexRoute
   '/reduction/targets/': typeof AppReductionTargetsIndexRoute
   '/reports/ifrs/': typeof AppReportsIfrsIndexRoute
 }
@@ -199,8 +215,10 @@ export interface FileRoutesByTo {
   '/settings/sources': typeof AppSettingsSourcesRoute
   '/invitations/$invitationId': typeof AuthInvitationsInvitationIdRoute
   '/emissions': typeof AppEmissionsIndexRoute
+  '/reduction/initiatives/$initiativeId': typeof AppReductionInitiativesInitiativeIdRoute
   '/reduction/targets/$targetId': typeof AppReductionTargetsTargetIdRoute
   '/reports/ifrs/$year': typeof AppReportsIfrsYearRoute
+  '/reduction/initiatives': typeof AppReductionInitiativesIndexRoute
   '/reduction/targets': typeof AppReductionTargetsIndexRoute
   '/reports/ifrs': typeof AppReportsIfrsIndexRoute
 }
@@ -226,8 +244,10 @@ export interface FileRoutesById {
   '/_app/settings/sources': typeof AppSettingsSourcesRoute
   '/_auth/invitations/$invitationId': typeof AuthInvitationsInvitationIdRoute
   '/_app/emissions/': typeof AppEmissionsIndexRoute
+  '/_app/reduction/initiatives/$initiativeId': typeof AppReductionInitiativesInitiativeIdRoute
   '/_app/reduction/targets/$targetId': typeof AppReductionTargetsTargetIdRoute
   '/_app/reports/ifrs/$year': typeof AppReportsIfrsYearRoute
+  '/_app/reduction/initiatives/': typeof AppReductionInitiativesIndexRoute
   '/_app/reduction/targets/': typeof AppReductionTargetsIndexRoute
   '/_app/reports/ifrs/': typeof AppReportsIfrsIndexRoute
 }
@@ -252,8 +272,10 @@ export interface FileRouteTypes {
     | '/settings/sources'
     | '/invitations/$invitationId'
     | '/emissions/'
+    | '/reduction/initiatives/$initiativeId'
     | '/reduction/targets/$targetId'
     | '/reports/ifrs/$year'
+    | '/reduction/initiatives/'
     | '/reduction/targets/'
     | '/reports/ifrs/'
   fileRoutesByTo: FileRoutesByTo
@@ -276,8 +298,10 @@ export interface FileRouteTypes {
     | '/settings/sources'
     | '/invitations/$invitationId'
     | '/emissions'
+    | '/reduction/initiatives/$initiativeId'
     | '/reduction/targets/$targetId'
     | '/reports/ifrs/$year'
+    | '/reduction/initiatives'
     | '/reduction/targets'
     | '/reports/ifrs'
   id:
@@ -302,8 +326,10 @@ export interface FileRouteTypes {
     | '/_app/settings/sources'
     | '/_auth/invitations/$invitationId'
     | '/_app/emissions/'
+    | '/_app/reduction/initiatives/$initiativeId'
     | '/_app/reduction/targets/$targetId'
     | '/_app/reports/ifrs/$year'
+    | '/_app/reduction/initiatives/'
     | '/_app/reduction/targets/'
     | '/_app/reports/ifrs/'
   fileRoutesById: FileRoutesById
@@ -455,6 +481,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthInvitationsInvitationIdRouteImport
       parentRoute: typeof AuthRoute
     }
+    '/_app/reduction/initiatives/': {
+      id: '/_app/reduction/initiatives/'
+      path: '/reduction/initiatives'
+      fullPath: '/reduction/initiatives/'
+      preLoaderRoute: typeof AppReductionInitiativesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/reduction/initiatives/$initiativeId': {
+      id: '/_app/reduction/initiatives/$initiativeId'
+      path: '/reduction/initiatives/$initiativeId'
+      fullPath: '/reduction/initiatives/$initiativeId'
+      preLoaderRoute: typeof AppReductionInitiativesInitiativeIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/reduction/targets/': {
       id: '/_app/reduction/targets/'
       path: '/reduction/targets'
@@ -497,8 +537,10 @@ interface AppRouteChildren {
   AppSettingsMembersRoute: typeof AppSettingsMembersRoute
   AppSettingsSourcesRoute: typeof AppSettingsSourcesRoute
   AppEmissionsIndexRoute: typeof AppEmissionsIndexRoute
+  AppReductionInitiativesInitiativeIdRoute: typeof AppReductionInitiativesInitiativeIdRoute
   AppReductionTargetsTargetIdRoute: typeof AppReductionTargetsTargetIdRoute
   AppReportsIfrsYearRoute: typeof AppReportsIfrsYearRoute
+  AppReductionInitiativesIndexRoute: typeof AppReductionInitiativesIndexRoute
   AppReductionTargetsIndexRoute: typeof AppReductionTargetsIndexRoute
   AppReportsIfrsIndexRoute: typeof AppReportsIfrsIndexRoute
 }
@@ -514,8 +556,11 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsMembersRoute: AppSettingsMembersRoute,
   AppSettingsSourcesRoute: AppSettingsSourcesRoute,
   AppEmissionsIndexRoute: AppEmissionsIndexRoute,
+  AppReductionInitiativesInitiativeIdRoute:
+    AppReductionInitiativesInitiativeIdRoute,
   AppReductionTargetsTargetIdRoute: AppReductionTargetsTargetIdRoute,
   AppReportsIfrsYearRoute: AppReportsIfrsYearRoute,
+  AppReductionInitiativesIndexRoute: AppReductionInitiativesIndexRoute,
   AppReductionTargetsIndexRoute: AppReductionTargetsIndexRoute,
   AppReportsIfrsIndexRoute: AppReportsIfrsIndexRoute,
 }
