@@ -27,6 +27,7 @@ import { meRoutes } from './routes/me'
 import { accountRoutes } from './routes/account'
 import { summaryRoutes } from './routes/summaries'
 import { targetRoutes } from './routes/targets'
+import { initiativeRoutes } from './routes/initiatives'
 
 /*
   Builds the Hono app. Kept separate from index.ts (which starts the server)
@@ -106,6 +107,7 @@ export function createApp({
   app.route('/', summaryRoutes({ db, auth, ai }))
   app.route('/', certificationRoutes({ db, auth, files }))
   app.route('/', targetRoutes({ db, auth }))
+  app.route('/', initiativeRoutes({ db, auth }))
   // Files in a folder: this server is also where they're uploaded to and downloaded from
   if (isDiskStorage(files)) app.route('/', files.routes)
 
