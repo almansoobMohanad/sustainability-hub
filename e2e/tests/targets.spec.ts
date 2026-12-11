@@ -50,11 +50,12 @@ test('set a target from verified data, see where it stands, archive it', async (
 
   // Its own page: figures, the chart or a table, the history
   await expect(page.getByRole('heading', { level: 2, name: /Scope 1 and 2/ })).toBeVisible()
-  await expect(page.getByText(`Base year ${LAST_YEAR}`)).toBeVisible()
+  await expect(page.getByRole('term').filter({ hasText: `Base year ${LAST_YEAR}` })).toBeVisible()
   await expect(page.getByRole('group', { name: /verified emissions per year against the target path/ })).toBeVisible()
   // One complete year: no trend yet, and it says what it needs
   await expect(page.getByRole('region', { name: 'Trend' })).toContainText('A trend shows once there are 3 complete years')
-  await page.getByRole('button', { name: 'Table' }).click()
+  // (the plan has its own Chart/Table switch once initiatives count toward the target)
+  await page.getByRole('group', { name: 'View', exact: true }).getByRole('button', { name: 'Table' }).click()
   await expect(page.getByRole('row').filter({ hasText: `${LAST_YEAR}base` })).toBeVisible()
   await page.getByRole('button', { name: 'History' }).click()
   await expect(page.getByRole('dialog').getByText(/E2E Tester set/)).toBeVisible()
