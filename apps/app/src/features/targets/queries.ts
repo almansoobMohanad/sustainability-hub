@@ -1,4 +1,5 @@
 import { infiniteQueryOptions, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
+import type { InitiativeStatus, TargetPlan } from '@hub/shared/initiatives'
 import type { Milestone, TargetInput, TargetKind, TargetPreset, TargetStatus, TrendOutlook } from '@hub/shared/targets'
 import { api } from '@/lib/api'
 
@@ -76,6 +77,8 @@ export type Target = {
   scopes: (1 | 2 | 3)[]
   kind: TargetKind
   metric: { id: string; name: string; unit: string } | null
+  /** Business-as-usual growth in % a year for the plan (null = none entered) */
+  growthPercent: number | null
   baseYear: number
   targetYear: number
   reductionPercent: number
@@ -92,6 +95,22 @@ export type Target = {
   updatedAt: string
   updatedBy: Person
   progress: TargetProgress
+  /** Only when one target is read (targetQueryOptions), not in the list */
+  plan?: TargetPlanView
+}
+
+/** The initiatives that count toward a target and, for an absolute one, its plan in the target year */
+export type TargetPlanView = {
+  initiatives: {
+    id: string
+    title: string
+    scope: number
+    kgPerYear: number
+    startYear: number
+    status: InitiativeStatus
+    progress: number
+  }[]
+  figures: TargetPlan | null
 }
 
 export type Metric = { id: string; name: string; unit: string; values: { year: number; value: number }[]; targets: number }
@@ -104,6 +123,7 @@ export type TargetEvent = {
     | 'created'
     | 'updated'
     | 'rebased'
+    | 'plan'
     | 'archived'
     | 'restored'
     | 'deleted'
@@ -117,12 +137,19 @@ export type TargetEvent = {
   details: Record<string, unknown>
 }
 
-const targetsKey = (companyId: string) => ['company', companyId, 'targets'] as const
+export const targetsKey = (companyId: string) => ['company', companyId, 'targets'] as const
 
 export const targetsQueryOptions = (companyId: string) =>
   queryOptions({
     queryKey: [...targetsKey(companyId), 'all'],
     queryFn: ({ signal }) => api<TargetsData>('/targets', { signal }),
+  })
+
+/** One target with its plan (the initiatives change it too: their changes refresh every targets query) */
+export const targetQueryOptions = (companyId: string, targetId: string) =>
+  queryOptions({
+    queryKey: [...targetsKey(companyId), 'one', targetId],
+    queryFn: ({ signal }) => api<Target>(`/targets/${targetId}`, { signal }),
   })
 
 export const baseYearsQueryOptions = (companyId: string, scopes: number[]) =>
@@ -170,6 +197,11 @@ export const useUpdateTarget = (companyId: string) =>
 export const useRebaseTarget = (companyId: string) =>
   useTargetsMutation(companyId, ({ id, ...body }: { id: string; revision: number; reason: string }) =>
     api<Target>(`/targets/${id}/rebase`, json('POST', body)),
+  )
+
+export const useSetGrowth = (companyId: string) =>
+  useTargetsMutation(companyId, ({ id, ...body }: { id: string; revision: number; growthPercent: number | null }) =>
+    api<Target>(`/targets/${id}/plan`, json('PUT', body)),
   )
 
 export const useArchiveTarget = (companyId: string) =>

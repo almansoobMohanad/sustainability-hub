@@ -108,5 +108,10 @@ export const TREND_STROKE = 'stroke-slate-700 dark:stroke-slate-200'
 export const TREND_BAND = 'fill-slate-500/15 dark:fill-slate-300/15'
 export const TREND_SWATCH = 'border-t-2 border-dotted border-slate-700 dark:border-slate-200'
 
+/** What initiatives save, in a target's plan (the plan's colour, like the path) */
+export const SAVING_FILL = 'fill-emerald-600 dark:fill-emerald-400'
+export const SAVING_SWATCH = 'bg-emerald-600 dark:bg-emerald-400'
+export const TARGET_LINE_SWATCH = 'border-t-2 border-dashed border-emerald-600 dark:border-emerald-400'
+
 /** "12.0–18.5" (tonnes) */
 export const rangeText = (range: { low: number; high: number }) => `${tonnesText(range.low)}–${tonnesText(range.high)}`

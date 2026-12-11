@@ -1,6 +1,8 @@
 import { and, asc, desc, eq, inArray, sql, type Database } from '@hub/db'
 import { businessMetricValues, businessMetrics, reductionTargetEvents, reductionTargets, users } from '@hub/db/schema'
+import { targetPlan, type InitiativeStatus, type TargetPlan } from '@hub/shared/initiatives'
 import type { Milestone, TargetInput, TargetKind, TargetPreset, TargetScope } from '@hub/shared/targets'
+import { initiativesFor } from '../initiatives/store'
 import type { Transaction } from '../reports/report-history'
 import { companyFigures, targetProgress, type TargetProgress } from './figures'
 
@@ -22,8 +24,28 @@ export type Metric = {
   targets: number
 }
 
+/**
+ * A target's plan: the initiatives that count toward it and, for an absolute
+ * target, business as usual, what they save and the gap in the target year
+ * (@hub/shared/initiatives targetPlan). Only with one target, not the list.
+ */
+export type TargetPlanView = {
+  initiatives: {
+    id: string
+    title: string
+    scope: number
+    kgPerYear: number
+    startYear: number
+    status: InitiativeStatus
+    progress: number
+  }[]
+  figures: TargetPlan | null
+}
+
 export type Target = Omit<TargetInput, 'metricId'> & {
   id: string
+  /** Business-as-usual growth in % a year for the plan (null = none entered) */
+  growthPercent: number | null
   metric: { id: string; name: string; unit: string } | null
   revision: number
   baseSetAt: string
@@ -35,6 +57,7 @@ export type Target = Omit<TargetInput, 'metricId'> & {
   updatedAt: string
   updatedBy: Person
   progress: TargetProgress
+  plan?: TargetPlanView
 }
 
 type Row = typeof reductionTargets.$inferSelect
@@ -42,6 +65,7 @@ export type TargetAction =
   | 'created'
   | 'updated'
   | 'rebased'
+  | 'plan'
   | 'archived'
   | 'restored'
   | 'deleted'
@@ -168,6 +192,7 @@ export async function withProgress(
   rows: Row[],
   thisYear: number,
   metrics?: Metric[],
+  { plan = false }: { plan?: boolean } = {},
 ): Promise<Target[]> {
   if (rows.length === 0) return []
   const fromYear = Math.min(...rows.map((row) => row.baseYear))
@@ -180,8 +205,11 @@ export async function withProgress(
   ])
   const names = new Map(people.map((user) => [user.id, user.name]))
   const person = (id: string | null): Person => (id && names.has(id) ? { id, name: names.get(id)! } : null)
+  const plans = plan
+    ? await Promise.all(rows.map((row) => initiativesFor(db, companyId, row.scopes)))
+    : null
 
-  return rows.map((row) => {
+  return rows.map((row, index) => {
     const input = inputOf(row)
     const metric = row.metricId ? allMetrics.find((item) => item.id === row.metricId) : undefined
     const values = new Map(metric?.values.map((value) => [value.year, value.value]) ?? [])
@@ -197,6 +225,7 @@ export async function withProgress(
       milestones: input.milestones,
       notes: input.notes,
       metric: metric ? { id: metric.id, name: metric.name, unit: metric.unit } : null,
+      growthPercent: row.bauGrowthPercent,
       revision: row.version,
       baseSetAt: row.baseSetAt.toISOString(),
       baseSetBy: person(row.baseSetBy),
@@ -212,13 +241,29 @@ export async function withProgress(
         values,
         thisYear,
       ),
+      ...(plans
+        ? {
+            plan: {
+              initiatives: plans[index]!,
+              // Business as usual and the gap only mean something in tonnes
+              figures:
+                row.kind === 'absolute'
+                  ? targetPlan(
+                      { baseKg: row.baseKg, baseYear: row.baseYear, targetYear: row.targetYear, reductionPercent: row.reductionPercent },
+                      row.bauGrowthPercent,
+                      plans[index]!,
+                    )
+                  : null,
+            },
+          }
+        : {}),
     }
   })
 }
 
 export async function readTarget(db: Database, companyId: string, id: string, thisYear: number) {
   const row = await findTarget(db, companyId, id)
-  return row ? ((await withProgress(db, companyId, [row], thisYear))[0] ?? null) : null
+  return row ? ((await withProgress(db, companyId, [row], thisYear, undefined, { plan: true }))[0] ?? null) : null
 }
 
 const HISTORY_PAGE = 20

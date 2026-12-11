@@ -66,6 +66,8 @@ function eventText(event: TargetEvent) {
     }
     case 'rebased':
       return `updated the base year figures of ${named(details)}`
+    case 'plan':
+      return `changed the business-as-usual growth of ${named(details)}`
     case 'archived':
       return `archived ${named(details)}`
     case 'restored':
@@ -99,6 +101,11 @@ function changeLines(event: TargetEvent) {
       const to = fieldValue(field, after[field])
       if (from !== null && to !== null) lines.push(`${FIELD_LABELS[field] ?? field}: ${from} → ${to}`)
     }
+  }
+  const growth = details.growthPercent as { before?: number | null; after?: number | null } | undefined
+  if (event.action === 'plan' && growth && typeof growth === 'object') {
+    const text = (value: number | null | undefined) => (typeof value === 'number' ? `${formatPercent(value)} a year` : 'none')
+    lines.push(`Growth: ${text(growth.before)} → ${text(growth.after)}`)
   }
   const baseKg = details.baseKg as { before?: number; after?: number } | number | undefined
   if (baseKg && typeof baseKg === 'object' && typeof baseKg.before === 'number' && typeof baseKg.after === 'number') {

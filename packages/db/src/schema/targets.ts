@@ -99,6 +99,11 @@ export const reductionTargets = pgTable(
     preset: text().notNull().default('custom'),
     milestones: jsonb().$type<TargetMilestone[]>().notNull().default([]),
     notes: text(),
+    /**
+     * Business-as-usual growth in % a year, typed in by people for the target's
+     * plan (null = none entered: emissions are taken to stay at the base year)
+     */
+    bauGrowthPercent: numeric({ precision: 5, scale: 2, mode: 'number' }),
     /** The base year's verified emissions of these scopes when the base was set (kg CO2e) */
     baseKg: numeric({ mode: 'number' }).notNull(),
     /** An intensity target's metric value of the base year, when the base was set */
@@ -125,6 +130,7 @@ export const reductionTargets = pgTable(
     check('reduction_targets_percent_check', sql`${table.reductionPercent} > 0 and ${table.reductionPercent} <= 100`),
     check('reduction_targets_scopes_check', sql`cardinality(${table.scopes}) between 1 and 3 and ${table.scopes} <@ array[1, 2, 3]::smallint[]`),
     check('reduction_targets_base_check', sql`${table.baseKg} > 0`),
+    check('reduction_targets_growth_check', sql`${table.bauGrowthPercent} between -50 and 100`),
     index('reduction_targets_company_idx').on(table.organizationId, table.createdAt),
     index('reduction_targets_metric_idx').on(table.metricId),
   ],
@@ -145,7 +151,7 @@ export const reductionTargetEvents = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     targetId: uuid().references(() => reductionTargets.id, { onDelete: 'set null' }),
-    /** created | updated | rebased | archived | restored | deleted | metric_created | metric_updated | metric_deleted | metric_values */
+    /** created | updated | rebased | plan | archived | restored | deleted | metric_created | metric_updated | metric_deleted | metric_values */
     action: text().notNull(),
     actorId: uuid().references(() => users.id, { onDelete: 'set null' }),
     details: jsonb().$type<Record<string, unknown>>().notNull().default({}),

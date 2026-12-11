@@ -9,6 +9,7 @@ import {
   Goal,
   LayoutDashboard,
   ListChecks,
+  ListTodo,
   Rows3,
   Users,
   type LucideIcon,
@@ -50,8 +51,11 @@ export const appNav: AppNavGroup[] = [
   },
   {
     label: 'Reduction',
-    // Everyone: Members read the targets; Admins and Managers set them
-    items: [{ label: 'Targets', to: '/reduction/targets', icon: Goal }],
+    // Everyone: Members read targets and initiatives; Admins and Managers set them; the people assigned update progress
+    items: [
+      { label: 'Targets', to: '/reduction/targets', icon: Goal },
+      { label: 'Initiatives', to: '/reduction/initiatives', icon: ListTodo },
+    ],
   },
   {
     label: 'Reports',

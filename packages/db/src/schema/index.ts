@@ -20,3 +20,5 @@ export * from './summaries'
 export * from './certifications'
 // Reduction targets, the business metrics of intensity targets, and their history
 export * from './targets'
+// Reduction initiatives: who does what to reach the targets, and their history
+export * from './initiatives'
