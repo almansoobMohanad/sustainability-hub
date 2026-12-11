@@ -2,6 +2,7 @@ import { createRoute, z } from '@hono/zod-openapi'
 import type { Context } from 'hono'
 import { and, eq, inArray, sql, type Database } from '@hub/db'
 import { businessMetricValues, businessMetrics, reductionTargets } from '@hub/db/schema'
+import { INITIATIVE_STATUSES, growthProblem } from '@hub/shared/initiatives'
 import { can } from '@hub/shared/permissions'
 import {
   METRIC_LIMITS,
@@ -55,6 +56,7 @@ import { PersonSchema, invalid } from './report-common'
     GET    /api/v1/targets/{id}
     PATCH  /api/v1/targets/{id}                change it (sends `revision`; a reason goes to the history)
     POST   /api/v1/targets/{id}/rebase         copy the base year's figures again, with a reason
+    PUT    /api/v1/targets/{id}/plan           the plan's business-as-usual growth (% a year, or null)
     POST   /api/v1/targets/{id}/archive | /restore
     DELETE /api/v1/targets/{id}                an archived one (Admin)
     POST   /api/v1/business-metrics            add a metric
@@ -146,6 +148,36 @@ const ProgressSchema = z.object({
   }),
 })
 
+const PlanInitiativeSchema = z.object({ id: z.string(), title: z.string(), kgPerYear: z.number(), startYear: z.number().int() })
+
+/** Only with one target (GET /targets/{id} and changes), not in the list */
+const PlanSchema = z.object({
+  /** The initiatives that count toward the target (its scopes, not cancelled), largest saving first */
+  initiatives: z.array(
+    PlanInitiativeSchema.extend({
+      scope: z.number().int(),
+      status: z.enum(INITIATIVE_STATUSES),
+      progress: z.number().int(),
+    }),
+  ),
+  /** Absolute targets only: the target year with business as usual and the initiatives */
+  figures: z
+    .object({
+      year: z.number().int(),
+      baseKg: z.number(),
+      bauKg: z.number(),
+      growthKg: z.number(),
+      reductionKg: z.number(),
+      planKg: z.number(),
+      targetKg: z.number(),
+      gapKg: z.number(),
+      reaches: z.boolean(),
+      counted: z.array(PlanInitiativeSchema),
+      later: z.array(PlanInitiativeSchema),
+    })
+    .nullable(),
+})
+
 const TargetSchema = z
   .object({
     id: z.string(),
@@ -153,6 +185,7 @@ const TargetSchema = z
     scopes: z.array(z.number().int()),
     kind: z.enum(TARGET_KINDS),
     metric: z.object({ id: z.string(), name: z.string(), unit: z.string() }).nullable(),
+    growthPercent: z.number().nullable(),
     baseYear: z.number().int(),
     targetYear: z.number().int(),
     reductionPercent: z.number(),
@@ -169,6 +202,7 @@ const TargetSchema = z
     updatedAt: z.string(),
     updatedBy: PersonSchema,
     progress: ProgressSchema,
+    plan: PlanSchema.optional(),
   })
   .openapi('ReductionTarget')
 
@@ -309,6 +343,21 @@ const rebaseRoute = createRoute({
   responses: {
     200: one,
     400: errorResponse('No reason, or the base year has no verified data any more'),
+    404: errorResponse('Not found'),
+    409: errorResponse('Changed by someone else meanwhile, or archived'),
+    ...common,
+  },
+})
+
+const planRoute = createRoute({
+  method: 'put',
+  path: `${BASE}/{id}/plan`,
+  tags: ['Targets'],
+  summary: "Set the plan's business-as-usual growth in % a year, or clear it (Admin, Manager)",
+  request: { params: idParam, ...body(z.object({ revision: z.number().int(), growthPercent: z.number().nullable() })) },
+  responses: {
+    200: one,
+    400: errorResponse('Invalid growth'),
     404: errorResponse('Not found'),
     409: errorResponse('Changed by someone else meanwhile, or archived'),
     ...common,
@@ -655,6 +704,43 @@ export function targetRoutes({ db, auth }: { db: Database; auth: Auth }) {
     if (result.status === 'archived') return c.json(archivedError, 409)
     if (result.status === 'changed') return c.json(changedError, 409)
     if (result.status === 'invalid') return c.json(invalid(result.message), 400)
+    return respond(c, id, 200)
+  })
+
+  app.openapi(planRoute, async (c) => {
+    if (!allowed(c, 'update')) return c.json(forbidden, 403)
+    const { revision, growthPercent: raw } = c.req.valid('json')
+    const problem = growthProblem(raw)
+    if (problem) return c.json(invalid(problem), 400)
+    // Stored with two decimals; 0 is kept as 0 (people said "no growth"), null as "not entered"
+    const growthPercent = raw === null ? null : Math.round(raw * 100) / 100
+    const companyId = c.var.company.id
+    const id = c.req.valid('param').id
+    const userId = c.var.user.id
+
+    const result = await db.transaction(async (tx) => {
+      const current = await findTarget(tx, companyId, id, { lock: true })
+      if (!current) return 404 as const
+      if (current.archivedAt) return 'archived' as const
+      if (current.version !== revision) return 'changed' as const
+      if (current.bauGrowthPercent === growthPercent) return 'same' as const
+      await tx
+        .update(reductionTargets)
+        .set({ bauGrowthPercent: growthPercent, version: current.version + 1, updatedAt: sql`now()`, updatedBy: userId })
+        .where(eq(reductionTargets.id, id))
+      await recordEvent(tx, {
+        companyId,
+        targetId: id,
+        action: 'plan',
+        actorId: userId,
+        details: { ...snapshot(current), growthPercent: { before: current.bauGrowthPercent, after: growthPercent } },
+      })
+      return 'saved' as const
+    })
+
+    if (result === 404) return c.json(notFound, 404)
+    if (result === 'archived') return c.json(archivedError, 409)
+    if (result === 'changed') return c.json(changedError, 409)
     return respond(c, id, 200)
   })
 
